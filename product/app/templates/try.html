@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Try the recruiting agent · {{ company }}{% endblock %}
+{% block body %}
+<div class="card">
+  <h1>Try the AI recruiting agent</h1>
+  <p class="meta">A live demo: you play the recruiter, and an AI agent does the screening.</p>
+  <p>Pick a job and a sample CV. The agent reads and scores the CV against the job. You
+    decide whether to shortlist it. Then Sam, the AI assistant, runs the screening call
+    with you playing the candidate. After that the call is scored, and if you advance the
+    candidate, Sam books the interview.</p>
+  <p class="small">Every CV here is made up. Nothing you type is emailed to anyone, and the
+    demo is deleted after 24 hours. Calls happen in your browser (typed, or by voice where
+    it is switched on), never by phone.</p>
+</div>
+
+{% if resting %}
+<div class="card banner" role="status">The demo has reached today's limit. Please try again tomorrow.</div>
+{% endif %}
+
+{% for row in rows %}
+<form class="card" method="post" action="/try/start">
+  <h2>{{ row.job.title }}</h2>
+  <p class="meta">{{ row.job.location }} · {{ row.job.work_arrangement }}</p>
+  <input type="hidden" name="job_id" value="{{ row.job.id }}">
+  <fieldset style="border:0; padding:0; margin:12px 0 0">
+    <legend class="small">Sample CV</legend>
+    {% for s in row.samples %}
+    <label class="choice"><input type="radio" name="sample_id" value="{{ s.id }}" {% if loop.first %}checked{% endif %}> {{ s.label }}</label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" {% if resting %}disabled{% endif %}>Start with this CV</button>
+</form>
+{% else %}
+<div class="card"><p>No demo jobs yet. Run <code>make demo-tenant</code>.</p></div>
+{% endfor %}
+{% endblock %}

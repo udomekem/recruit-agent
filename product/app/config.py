@@ -120,6 +120,13 @@ class Settings(BaseSettings):
     regrade_transcripts: int = Field(default=10, ge=0)
     retention_months: int = Field(default=12, ge=1)
 
+    # Public demo mode (phase 10). Off by default. Visitors try the whole pipeline on a
+    # synthetic sample CV against demo jobs (`make demo-tenant`); a daily model spend cap
+    # pauses new demos; demo data is erased after demo_retention_hours.
+    demo_mode: bool = False
+    demo_daily_usd: float = Field(default=2.0, ge=0)
+    demo_retention_hours: int = Field(default=24, ge=1)
+
     # Intake (phase 1)
     company_name: str = "Northwind Talent (demo)"
     cv_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)

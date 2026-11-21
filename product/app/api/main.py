@@ -21,6 +21,7 @@ from sqlalchemy import text
 from app.api import (
     calls_api,
     dashboard_api,
+    demo_api,
     inbox_api,
     intake_api,
     jobs_api,
@@ -343,6 +344,7 @@ def create_app(
     inbox_api.register(app, cfg, Recruiter, Pl)
     calls_api.register(app, cfg, Recruiter, Pl)
     ops_api.register(app, Recruiter, Pl)
+    demo_api.register(app, cfg, Pl, Store)
 
     _ = (
         shortlist,

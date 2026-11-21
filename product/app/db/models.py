@@ -60,6 +60,7 @@ class Job(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=utcnow
     )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)  # phase 10
 
 
 class JobAuditEvent(Base):
@@ -159,6 +160,7 @@ class Candidate(Base):
     cv_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cv_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)  # phase 10
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

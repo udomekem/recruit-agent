@@ -180,7 +180,7 @@ class WorkerSettings:
     cron_jobs: ClassVar[list[Any]] = [
         cron(poll_inboxes, minute=_POLL_MINUTES, run_at_startup=True),
         cron(sweep_calls, minute=set(range(0, 60, 10))),
-        cron(retention, hour={17}, minute={0}),  # about 3 to 4 am Sydney
+        cron(retention, minute={5}),  # hourly: demo data goes after 24 hours (phase 10)
         cron(regrade, weekday={6}, hour={20}, minute={0}),  # Monday about 6 to 7 am Sydney
     ]
     on_startup = startup

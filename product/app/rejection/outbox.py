@@ -275,6 +275,11 @@ async def deliver(
             row.status = "cancelled"
             row.last_error = "candidate erased before delivery"
             return Delivery("cancelled", attempts=row.attempts)
+        if cand.demo:
+            # Phase 10: a demo never emails anyone; the visitor sees it on the demo page
+            row.status = "cancelled"
+            row.last_error = "demo: shown on the demo page instead of emailed"
+            return Delivery("cancelled", attempts=row.attempts)
         crashed = row.status == "sending"
         ics: str | None = None  # phase 8: the interview invite's calendar file
         if row.kind == "acknowledgement":

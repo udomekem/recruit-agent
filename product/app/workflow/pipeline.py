@@ -684,6 +684,8 @@ class Pipeline:
             call = await s.get(ScreenCall, call_id)
             cand = await s.get(Candidate, call.candidate_id) if call and call.candidate_id else None
             number = cand.phone if cand else None
+            if cand is not None and cand.demo:
+                return  # phase 10: a demo is never phoned (web or typed calls only)
         try:
             vapi_id = await start_phone_call(
                 self.settings,
@@ -764,8 +766,15 @@ class Pipeline:
 
         if self.storage is None:
             return 0
+        from app.demo.service import expired_demo_candidates
+
         n = 0
-        for cid in await due_for_retention(self.sessions, months=self.settings.retention_months):
+        due = await due_for_retention(self.sessions, months=self.settings.retention_months)
+        # Phase 10: demo candidates go after DEMO_RETENTION_HOURS
+        due += await expired_demo_candidates(
+            self.sessions, hours=self.settings.demo_retention_hours
+        )
+        for cid in due:
             try:
                 await erase_personal_data(self.sessions, self.storage, cid, actor_id="retention")
                 n += 1

@@ -54,6 +54,19 @@ Voice needs a Vapi account: put `VAPI_PRIVATE_KEY` and `VAPI_PUBLIC_KEY` in `.en
 restart the API. Phone calls also need `PHONE_CALLS_ENABLED=true` and a Vapi phone number
 (a Twilio Australian number), and happen only 09:00 to 18:00 on weekdays, Sydney time.
 
+After the call (phase 7) the screen report scores each job question with the candidate's
+own words as quotes (checked by code) and blends the call with the CV score; the recruiter
+advances (`a`) or rejects (`r`). Advance (phase 8) sends a booking link: Sam offers real
+free times from the interviewer's hours (weekdays 9 to 12 and 1 to 5 Sydney by default;
+`PUT /jobs/{id}/interview-hours`), in the candidate's time zone, confirms, books, and
+emails an invite with a calendar file. Insights (phase 9) shows cost per stage and per
+booked interview, agreement with the AI per stage, guardrail counts, and jobs that failed
+every try with Retry. The public demo (phase 10): `make demo-tenant`, set
+`DEMO_MODE=true`, open http://localhost:8000/try. A visitor plays the recruiter on a
+synthetic sample CV through the whole pipeline; nothing is emailed or phoned, a daily
+model budget caps spend, and demo data is erased after 24 hours. Going online:
+`docs/deploy.md`.
+
 Tests and the fast evals need no API key: `make services && make test && make eval`.
 
 ## Commands

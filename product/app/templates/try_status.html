@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Your demo · {{ company }}{% endblock %}
+{% block body %}
+<style>
+  .step { border-left: 3px solid var(--line); padding: 4px 0 4px 14px; margin: 10px 0; }
+  .step.now { border-color: var(--accent); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row button { margin-top: 8px; }
+  .secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  pre { white-space: pre-wrap; background: var(--bg); padding: 12px; border-radius: 8px; }
+</style>
+<div class="card">
+  <h1>Your demo</h1>
+  <p class="meta">You are the recruiter. The agent recommends; you decide.</p>
+  <p class="small">Keep this page open: it updates by itself. <a href="/try">Start another demo</a>.</p>
+</div>
+<div class="card" id="out" aria-live="polite"><p>Loading…</p></div>
+
+<script type="module">
+const token = {{ token|tojson }};
+const base = `/try/${encodeURIComponent(token)}`;
+const out = document.getElementById("out");
+let last = "";
+
+function esc(s) { const d = document.createElement("div"); d.textContent = String(s ?? ""); return d.innerHTML; }
+
+async function decide(choice, version) {
+  const r = await fetch(base + "/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice, version }) });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.detail || "Not possible right now."); }
+  await tick(true);
+}
+window.decide = decide;
+
+function view(s) {
+  const parts = [];
+  const step = (title, body, now) => parts.push(`<div class="step${now ? " now" : ""}"><h2>${title}</h2>${body}</div>`);
+  const busy = ["APPLIED", "PARSED"].includes(s.state);
+  step("1. The agent reads and scores the CV", busy ? "<p>Working on it (about 20 seconds)…</p>" :
+    s.score ? `<p><strong>${s.score.total.toFixed(1)}</strong> · recommendation: <strong>${esc(s.score.band)}</strong></p>
+      <ul>${s.score.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      <details><summary>Evidence from the CV</summary><ul>${s.score.criteria.map((c) => `<li>${esc(c.id)}: ${esc(c.verdict.replace("_", " "))}${c.quote ? ` · “${esc(c.quote)}”` : ""}</li>`).join("")}</ul></details>` :
+    `<p>${esc(s.state.replaceAll("_", " ").toLowerCase())}</p>`, busy || s.state === "SCORED");
+  if (s.state === "SCORED") parts.push(`<div class="row"><button onclick="decide('shortlist', ${s.version})">Shortlist</button><button class="secondary" onclick="decide('reject', ${s.version})">Reject</button></div>`);
+  if (s.rejection_email) step("Rejection email the agent drafted", `<p class="small">In real use the recruiter reads and sends this; the demo never sends it.</p><pre>${esc(s.rejection_email)}</pre>`, true);
+  if (s.screen_call_url) step("2. The screening call", `<p>Play the candidate. Sam will say it is an AI and ask before recording.</p><p><a href="${s.screen_call_url}" target="_blank" rel="noreferrer">Open the call</a> (a new tab), then come back here.</p>`, true);
+  if (["SCREEN_CALL_DONE"].includes(s.state)) step("3. Scoring the call", "<p>Working on it…</p>", true);
+  if (s.report) step("3. The screen report", `<p>Call ${s.report.call_score === null ? "not scored" : s.report.call_score.toFixed(0)} · total ${s.report.total.toFixed(1)} · recommendation: <strong>${esc(s.report.band)}</strong></p><p>${esc(s.report.summary)}</p><ul>${s.report.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`, s.state === "SCREEN_SCORED");
+  if (s.state === "SCREEN_SCORED") parts.push(`<div class="row"><button onclick="decide('advance', ${s.version})">Advance to interview</button><button class="secondary" onclick="decide('reject_after_call', ${s.version})">Reject</button></div>`);
+  if (s.booking_call_url) step("4. Booking the interview", `<p><a href="${s.booking_call_url}" target="_blank" rel="noreferrer">Open the booking chat</a>: Sam offers real free times and confirms before booking.</p>`, true);
+  if (s.booking) step("Interview booked", `<p>${esc(s.booking)}. In real use the candidate gets a calendar invite.</p>`, true);
+  if (s.state === "NEEDS_REVIEW") step("Handed to the recruiter", "<p>The agent stopped and passed this to a person (for example the call ended early). That is by design.</p>", true);
+  return parts.join("");
+}
+
+async function tick(force) {
+  const r = await fetch(base + "/state");
+  if (!r.ok) { out.innerHTML = "<p>This demo has ended. <a href='/try'>Start a new one</a>.</p>"; return; }
+  const s = await r.json();
+  const key = JSON.stringify(s);
+  if (force || key !== last) { out.innerHTML = view(s); last = key; }
+}
+tick(true);
+setInterval(tick, 3000);
+</script>
+{% endblock %}

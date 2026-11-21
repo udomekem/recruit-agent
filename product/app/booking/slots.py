@@ -55,6 +55,14 @@ class Preference:
     days: tuple[str, ...] = ()  # "mon".."sun"
     part_of_day: PartOfDay = "any"
     not_before: date | None = None
+    # Phase 8 evals: "between 9 am and 3 pm Perth time" (hours in the candidate's zone)
+    from_hour: int | None = None
+    to_hour: int | None = None
+
+
+# Never offer a time outside these hours in the candidate's own zone (phase 8 evals: a
+# Perth candidate was offered 6 am, Sydney's 9 am).
+CIVIL_FROM, CIVIL_TO = 8, 18
 
 
 def zone_for_location(location: str | None, default: str = "Australia/Sydney") -> str:
@@ -128,7 +136,18 @@ def matches(slot: Slot, pref: Preference, candidate_tz: str) -> bool:
         return False
     if pref.part_of_day == "afternoon" and local.hour < 12:
         return False
+    end = slot.ends_at.astimezone(ZoneInfo(candidate_tz))
+    if pref.from_hour is not None and local.hour < pref.from_hour:
+        return False
+    if pref.to_hour is not None and (end.hour, end.minute) > (pref.to_hour, 0):
+        return False
     return not (pref.not_before and local.date() < pref.not_before)
+
+
+def civil(slot: Slot, candidate_tz: str) -> bool:
+    zone = ZoneInfo(candidate_tz)
+    start, end = slot.starts_at.astimezone(zone), slot.ends_at.astimezone(zone)
+    return start.hour >= CIVIL_FROM and (end.hour, end.minute) <= (CIVIL_TO, 0)
 
 
 def offer(
@@ -144,7 +163,9 @@ def offer(
     pool = [
         s
         for s in slots
-        if s.starts_at not in skip and (pref is None or matches(s, pref, candidate_tz))
+        if s.starts_at not in skip
+        and civil(s, candidate_tz)
+        and (pref is None or matches(s, pref, candidate_tz))
     ]
     chosen: list[Slot] = []
     days: set[date] = set()

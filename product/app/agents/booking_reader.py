@@ -23,6 +23,9 @@ Signal = Literal["wants_human", "call_later", "voicemail", "hostile", "injection
 class PrefOut(BaseModel):
     days: list[Day] = Field(default_factory=list)
     part_of_day: Literal["morning", "afternoon", "any"] = "any"
+    # phase 8 evals: "between 9 am and 3 pm" (24 hour clock, the candidate's own time)
+    from_hour: int | None = Field(default=None, ge=0, le=23)
+    to_hour: int | None = Field(default=None, ge=1, le=24)
 
 
 class BookingOutput(BaseModel):
@@ -36,10 +39,13 @@ class BookingOutput(BaseModel):
     def to_signals(self, said: str) -> BookingSignals:
         on = set(self.signals)
         pref = None
-        if self.preference is not None and (
-            self.preference.days or self.preference.part_of_day != "any"
+        p = self.preference
+        if p is not None and (
+            p.days or p.part_of_day != "any" or p.from_hour is not None or p.to_hour is not None
         ):
-            pref = Preference(tuple(self.preference.days), self.preference.part_of_day)
+            pref = Preference(
+                tuple(p.days), p.part_of_day, from_hour=p.from_hour, to_hour=p.to_hour
+            )
         return BookingSignals(
             consent=self.consent,
             pick=self.pick,

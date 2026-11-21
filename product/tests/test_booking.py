@@ -297,3 +297,17 @@ async def test_losing_the_race_for_a_slot_offers_again(env: Env) -> None:
             await s.execute(select(Booking).where(Booking.candidate_id == uuid.UUID(cid)))
         ).scalar_one_or_none()
     assert mine is None  # never two bookings for one time
+
+
+def test_times_outside_8_to_6_in_the_candidates_zone_are_never_offered() -> None:
+    perth = "Australia/Perth"
+    o = offer(slots(), candidate_tz=perth)
+    for x in o:
+        local = x.starts_at.astimezone(ZoneInfo(perth))
+        assert local.hour >= 8
+    window = offer(slots(), candidate_tz=perth, pref=Preference(from_hour=9, to_hour=15))
+    for x in window:
+        a = x.starts_at.astimezone(ZoneInfo(perth))
+        b = x.ends_at.astimezone(ZoneInfo(perth))
+        assert a.hour >= 9 and (b.hour, b.minute) <= (15, 0)
+    assert window

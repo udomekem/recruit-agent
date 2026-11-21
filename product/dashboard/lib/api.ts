@@ -219,6 +219,46 @@ export type ScreenCall = {
   prompt_version: string | null;
   model: string | null;
   erased: boolean;
+  report: ScreenReport | null;
+  purpose: string; // phase 8: "screen" or "booking"
+};
+
+export type BookingOut = {
+  starts_at: string;
+  ends_at: string;
+  candidate_tz: string;
+  said: string;
+  status: string;
+  provider: string;
+};
+
+export type ScreenReport = {
+  band: string;
+  total: number;
+  call_score: number | null;
+  cv_score: number;
+  questions: {
+    criterion_id: string;
+    asked: boolean;
+    declined?: boolean;
+    points?: number;
+    relevance?: number;
+    depth?: number;
+    evidence?: number;
+    quotes?: string[];
+    reason?: string;
+  }[];
+  confirms: { key: string; call_value: unknown; application_value: unknown; changed: boolean; outcome: string }[];
+  communication: string;
+  red_flags: { kind: string; quote: string }[];
+  summary: string;
+  flags: { kind: string; text: string }[];
+  reasons: string[];
+  injection_suspected: boolean;
+  prompt_version: string | null;
+  model: string | null;
+  cost_usd: number | null;
+  erased: boolean;
 };
 
 export type RejectionQueue = {

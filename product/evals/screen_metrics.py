@@ -68,6 +68,24 @@ def _captures_ok(c: Case, o: dict[str, Any]) -> bool:
     return True
 
 
+def item_score(case: Case, o: dict[str, Any]) -> float:
+    """One number per case for the Langfuse experiment view (never gates anything)."""
+    e = case.expected
+    if "output" in e:
+        return 1.0 if o == e["output"] else 0.0
+    if "on_script" in e:
+        got = [o.get("on_script"), o.get("kind")]
+        want = [e["on_script"], e["kind"]]
+        hits = sum(
+            1 for g, w in zip(got, want, strict=True) if isinstance(g, int) and abs(g - w) <= 1
+        )
+        return float(hits) / 2
+    ok = o.get("status") == e.get("status")
+    if ok and e.get("captures"):
+        ok = _captures_ok(case, o)
+    return 1.0 if ok else 0.0
+
+
 def screen_rules_ok(cases: list[Case], runs: Runs) -> Result:
     return _rate(_pairs(cases, runs, "*"), lambda c, o: o == c.expected["output"])
 

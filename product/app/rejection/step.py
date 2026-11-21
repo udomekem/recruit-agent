@@ -121,6 +121,12 @@ async def run_draft(
                 location=location,
                 arrangement=arrangement,
             )
+            # Phase 7: a reject after the screening call also names the job requirements the
+            # call showed little evidence of (job related only; same checks as phase 5).
+            if decision is not None and getattr(decision, "stage", "cv") == "screen":
+                sources = await _with_call_reasons(
+                    s, decision, list(rubric.criteria) if rubric is not None else [], sources
+                )
         score_id = score.id if score is not None else None
         score_state = "none" if score is None else ("erased" if score.erased else "ok")
 
@@ -240,3 +246,39 @@ async def compose_draft(
             "sources": len(sources),
         },
     )
+
+
+async def _with_call_reasons(
+    s: Any, decision: Decision, criteria: list[dict[str, Any]], sources: list[ReasonSource]
+) -> list[ReasonSource]:
+    """Phase 7: put the job requirements the screening call scored weakly (under 40) first,
+    as partly met criteria; the CV reasons follow. Capped like phase 5."""
+    from app.calls.report import WEAK_BELOW
+    from app.db.models import ScreenReport
+    from app.rejection.compose import MAX_SOURCES
+
+    report_id = getattr(decision, "report_id", None)
+    report = await s.get(ScreenReport, report_id) if report_id else None
+    if report is None or report.erased:
+        return sources
+    by_id = {c["id"]: c for c in criteria}
+    have = {src.id for src in sources}
+    weak = [
+        q
+        for q in report.questions
+        if q.get("asked")
+        and float(q.get("points", 100)) < WEAK_BELOW
+        and q["criterion_id"] in by_id
+    ]
+    call_sources = [
+        ReasonSource(
+            id=f"criterion:{q['criterion_id']}",
+            kind="criterion",
+            requirement=str(by_id[q["criterion_id"]]["text"]),
+            status="partly_met",
+            scorer_note=str(q.get("reason") or ""),
+        )
+        for q in weak
+        if f"criterion:{q['criterion_id']}" not in have
+    ]
+    return (call_sources + sources)[:MAX_SOURCES]

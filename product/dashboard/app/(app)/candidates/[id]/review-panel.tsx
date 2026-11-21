@@ -7,11 +7,11 @@ import { BAND_LABEL, stateLabel } from "@/lib/format";
 
 import { decide } from "../../actions";
 
-type Choice = "shortlist" | "reject";
+type Choice = "shortlist" | "reject" | "advance";
 const MIN_REASON = 10; // the API enforces the same for overrides
 
 function isOverride(band: string | null, choice: Choice): boolean {
-  return (band === "reject" && choice === "shortlist") || (band === "advance" && choice === "reject");
+  return (band === "reject" && choice !== "reject") || (band === "advance" && choice === "reject");
 }
 
 function defaultReason(band: string | null, choice: Choice): string {
@@ -39,7 +39,10 @@ export function ReviewPanel(props: {
   const [pending, start] = useTransition();
   const box = useRef<HTMLDivElement>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
-  const canDecide = props.state === "SCORED" && !props.erased && props.jobId !== null;
+  // Phase 7: after the screening call the choice is advance or reject (screen report band)
+  const screened = props.state === "SCREEN_SCORED";
+  const canDecide = (props.state === "SCORED" || screened) && !props.erased && props.jobId !== null;
+  const yes: Choice = screened ? "advance" : "shortlist";
   const override = choice ? isOverride(props.band, choice) : false;
   const tooShort = override && reason.trim().length < MIN_REASON;
 
@@ -92,7 +95,8 @@ export function ReviewPanel(props: {
       if (typing) return;
       if (e.key === "j" && props.nextHref) router.push(props.nextHref);
       else if (e.key === "k" && props.prevHref) router.push(props.prevHref);
-      else if (e.key === "s" && canDecide) open("shortlist");
+      else if (e.key === "s" && canDecide && !screened) open("shortlist");
+      else if (e.key === "a" && canDecide && screened) open("advance");
       else if (e.key === "r" && canDecide) open("reject");
       else return;
       e.preventDefault();
@@ -106,7 +110,8 @@ export function ReviewPanel(props: {
       {choice ? (
         <div ref={box} role="dialog" aria-label={`Confirm ${choice}`} style={{ marginBottom: 12 }}>
           <p style={{ margin: 0, fontSize: 13 }}>
-            {choice === "shortlist" ? "Shortlist" : "Reject"} this candidate. AI recommendation:{" "}
+            {choice === "shortlist" ? "Shortlist" : choice === "advance" ? "Advance" : "Reject"} this
+            candidate. {screened ? "Screen report" : "AI"} recommendation:{" "}
             <strong>{props.band ? BAND_LABEL[props.band] : "none"}</strong>.
             {override ? (
               <strong style={{ marginLeft: 4, color: "var(--h-red)" }}>
@@ -163,7 +168,8 @@ export function ReviewPanel(props: {
         <span className="h-astatus">
           {canDecide ? (
             <>
-              Your decision. <kbd>s</kbd> shortlist, <kbd>r</kbd> reject, <kbd>j</kbd> <kbd>k</kbd> next and previous
+              Your decision. <kbd>{screened ? "a" : "s"}</kbd> {yes}, <kbd>r</kbd> reject, <kbd>j</kbd> <kbd>k</kbd>{" "}
+              next and previous
             </>
           ) : (
             <>Decision made or not available: {stateLabel(props.state).toLowerCase()}</>
@@ -174,8 +180,8 @@ export function ReviewPanel(props: {
             <button type="button" onClick={() => open("reject")} className="h-btn">
               ✕ Reject
             </button>
-            <button type="button" onClick={() => open("shortlist")} className="h-btn primary">
-              ✓ Shortlist
+            <button type="button" onClick={() => open(yes)} className="h-btn primary">
+              {screened ? "✓ Advance to interview" : "✓ Shortlist"}
             </button>
           </div>
         ) : null}

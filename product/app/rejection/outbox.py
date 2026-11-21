@@ -276,6 +276,7 @@ async def deliver(
             row.last_error = "candidate erased before delivery"
             return Delivery("cancelled", attempts=row.attempts)
         crashed = row.status == "sending"
+        ics: str | None = None  # phase 8: the interview invite's calendar file
         if row.kind == "acknowledgement":
             job = await s.get(Job, cand.job_id) if cand.job_id else None
             text = acknowledgement_text(
@@ -307,6 +308,32 @@ async def deliver(
                 reply_to=settings.email_reply_to,
                 attempt=call.attempt,
             )
+        elif row.kind == "booking_invite":
+            from zoneinfo import ZoneInfo
+
+            from app.booking.service import booking_invite_text
+            from app.calls.service import call_url
+            from app.db.models import ScreenCall
+
+            call = await s.get(ScreenCall, row.screen_call_id) if row.screen_call_id else None
+            job = await s.get(Job, cand.job_id) if cand.job_id else None
+            if call is None or call.status not in ("invited", "in_progress"):
+                row.status = "cancelled"
+                row.last_error = "the booking call is no longer open"
+                return Delivery("cancelled", attempts=row.attempts)
+            local = call.expires_at.astimezone(ZoneInfo(settings.calling_timezone))
+            text = booking_invite_text(
+                first_name=first_name_of(cand.full_name),
+                company=settings.company_name,
+                job_title=job.title if job else "the",
+                link=call_url(call.id, settings),
+                expires=local.strftime("%A %-d %B at %-I:%M %p"),
+                reply_to=settings.email_reply_to,
+            )
+        elif row.kind == "interview_invite":
+            from app.booking.service import interview_email
+
+            text, ics = await interview_email(s, row, cand, settings)
         else:
             draft = await s.get(RejectionDraft, row.draft_id) if row.draft_id else None
             text = full_text(
@@ -323,6 +350,7 @@ async def deliver(
             subject=row.subject,
             text=text,
             message_id=row.message_id,
+            ics=ics,
         )
         candidate_id, mid = row.candidate_id, row.message_id
         row.status = "sending"

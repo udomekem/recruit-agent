@@ -25,7 +25,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.calls import service as C
 from app.config import Settings
@@ -38,6 +38,38 @@ MODEL_NAME = "screen-caller-v1"
 
 class StartIn(BaseModel):
     channel: str | None = Field(default=None, pattern=r"^(chat|web)$")
+
+
+class HoursIn(BaseModel):
+    """Phase 8: the interviewer's weekly hours, e.g. {"mon": [["09:00", "12:00"]]}."""
+
+    weekly: dict[str, list[list[str]]]
+    timezone: str = Field(default="Australia/Sydney", max_length=60)
+    length_minutes: int = Field(default=45, ge=15, le=180)
+    interviewer_email: str = Field(min_length=3, max_length=320)
+
+    @field_validator("weekly")
+    @classmethod
+    def _check(cls, v: dict[str, list[list[str]]]) -> dict[str, list[list[str]]]:
+        import re as _re
+
+        for day, ranges in v.items():
+            if day not in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+                raise ValueError(f"unknown day {day}")
+            for r in ranges:
+                if len(r) != 2 or not all(_re.fullmatch(r"[0-2]\d:[0-5]\d", x) for x in r):
+                    raise ValueError('each range is ["HH:MM", "HH:MM"]')
+                if r[0] >= r[1]:
+                    raise ValueError("a range must end after it starts")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(v)  # raises for an unknown zone
+        return v
 
 
 class TurnIn(BaseModel):
@@ -197,8 +229,69 @@ def register(app: FastAPI, cfg: Settings, Recruiter: Any, Pl: Any) -> None:  # n
             }
         return StreamingResponse(sse(reply), media_type="text/event-stream")
 
+    # ---- Phase 8: interview hours and bookings ---------------------------------------
+
+    @app.get("/jobs/{job_id}/interview-hours")
+    async def get_hours(job_id: uuid.UUID, _: Recruiter, p: Pl) -> dict[str, Any]:
+        from app.booking.service import hours_for
+
+        async with p.sessions() as s:
+            h = await hours_for(s, job_id, cfg)
+        return {
+            "weekly": h.weekly,
+            "timezone": h.timezone,
+            "length_minutes": h.length_minutes,
+            "interviewer_email": h.interviewer_email,
+            "calendar_provider": h.calendar_provider,
+            "default": h.updated_by == "default",
+        }
+
+    @app.put("/jobs/{job_id}/interview-hours")
+    async def put_hours(
+        job_id: uuid.UUID, body: HoursIn, actor: Recruiter, p: Pl
+    ) -> dict[str, Any]:
+        from app.db.models import InterviewHours, Job
+
+        async with p.sessions() as s, s.begin():
+            if await s.get(Job, job_id) is None:
+                raise HTTPException(status_code=404, detail="job not found")
+            row = await s.get(InterviewHours, job_id)
+            if row is None:
+                row = InterviewHours(job_id=job_id, calendar_provider="local", updated_by=actor)
+                s.add(row)
+            row.weekly = body.weekly
+            row.timezone = body.timezone
+            row.length_minutes = body.length_minutes
+            row.interviewer_email = body.interviewer_email
+            row.updated_by = actor
+        return {"ok": True}
+
+    @app.get("/candidates/{candidate_id}/booking")
+    async def get_booking(candidate_id: uuid.UUID, _: Recruiter, p: Pl) -> dict[str, Any]:
+        from sqlalchemy import select
+
+        from app.booking.slots import Slot, say
+        from app.db.models import Booking
+
+        async with p.sessions() as s:
+            b = (
+                await s.execute(select(Booking).where(Booking.candidate_id == candidate_id))
+            ).scalar_one_or_none()
+        if b is None:
+            return {"booking": None}
+        return {
+            "booking": {
+                "starts_at": b.starts_at.isoformat(),
+                "ends_at": b.ends_at.isoformat(),
+                "candidate_tz": b.candidate_tz,
+                "said": say(Slot(b.starts_at, b.ends_at), b.candidate_tz),
+                "status": b.status,
+                "provider": b.provider,
+            }
+        }
+
     _ = (call_page, call_start, call_turns, call_turn, call_hangup, screen_calls, test_call)
-    _ = vapi_llm
+    _ = (vapi_llm, get_hours, put_hours, get_booking)
 
 
 def vapi_token(body: dict[str, Any]) -> str | None:

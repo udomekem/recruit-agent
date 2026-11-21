@@ -38,7 +38,7 @@ async function nextUndecided(jobId: string, current: string): Promise<string | n
 export async function decide(input: {
   candidateId: string;
   jobId: string;
-  choice: "shortlist" | "reject";
+  choice: "shortlist" | "reject" | "advance";
   reason: string;
   expectedVersion: number;
 }): Promise<ActionResult> {

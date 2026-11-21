@@ -397,7 +397,24 @@ async def start(
             raise CallRefused("this call has finished. Thank you.", status=410)
         if datetime.now(UTC) >= call.expires_at:
             raise CallRefused("this link has expired", status=410)
-        if call.status == "invited":
+        if call.status == "invited" and call.purpose == "booking":
+            from app.booking.service import lines_for
+
+            lines = await lines_for(s, call, settings)
+            call.status, call.started_at, call.turns = "in_progress", datetime.now(UTC), 1
+            if channel:
+                call.channel = channel
+            s.add(
+                ScreenTurn(
+                    call_id=call.id,
+                    position=0,
+                    speaker="sam",
+                    text=lines.opening(),
+                    step="opening",
+                    source="fixed",
+                )
+            )
+        elif call.status == "invited":
             st = state_of(call)
             res = opening(script, st)
             call.status = "in_progress"
@@ -437,6 +454,7 @@ class Ending:
     candidate_id: uuid.UUID | None
     status: str
     reason: str
+    purpose: str = "screen"  # phase 8: "booking"
 
 
 async def candidate_turn(
@@ -451,6 +469,16 @@ async def candidate_turn(
     """Add the candidate's turn at position `after` and Sam's reply. A repeat of the same
     request (same position) returns the stored result without a model call."""
     text = (text or "").strip()[:4000]
+    async with sessions() as s:
+        found = await find_call(s, token, settings)
+        purpose, found_id = found.purpose, found.id
+    if purpose == "booking":  # phase 8: the booking call has its own script
+        from app.booking.service import booking_turn
+
+        result: tuple[CallView, Ending | None] = await booking_turn(
+            sessions, make_client, found_id, text, after=after, settings=settings
+        )
+        return result
     async with sessions() as s, s.begin():
         call = await find_call(s, token, settings)
         call = (
@@ -575,7 +603,9 @@ async def mark_ended_by_client(
         call.status = "dropped"
         call.ended_at = datetime.now(UTC)
         call.end_reason = "screen call dropped before the end"
-        return Ending(call.id, call.candidate_id, call.status, call.end_reason)
+        return Ending(
+            call.id, call.candidate_id, call.status, call.end_reason, purpose=call.purpose
+        )
 
 
 async def expire_if_due(sessions: SessionMaker, call_id: uuid.UUID) -> Ending | None | str:
@@ -604,7 +634,9 @@ async def expire_if_due(sessions: SessionMaker, call_id: uuid.UUID) -> Ending | 
         else:
             return "later"
         call.ended_at = now
-        return Ending(call.id, call.candidate_id, call.status, call.end_reason or "")
+        return Ending(
+            call.id, call.candidate_id, call.status, call.end_reason or "", purpose=call.purpose
+        )
 
 
 async def erase_calls(s: AsyncSession, candidate_id: uuid.UUID) -> None:
@@ -629,6 +661,19 @@ async def erase_calls(s: AsyncSession, candidate_id: uuid.UUID) -> None:
         .where(ScreenCall.id.in_(ids), ScreenCall.status.in_(OPEN))
         .values(status="dropped", ended_at=datetime.now(UTC), end_reason="candidate erased")
     )
+    # Phase 7: the screen report keeps its numbers and versions; quotes and notes go.
+    from app.db.models import ScreenReport
+
+    reports = (
+        await s.execute(select(ScreenReport).where(ScreenReport.candidate_id == candidate_id))
+    ).scalars()
+    for r in reports:
+        r.questions = [
+            {k: v for k, v in q.items() if k not in ("quotes", "reason")} for q in r.questions
+        ]
+        r.communication = r.summary = ""
+        r.red_flags = []
+        r.erased = True
 
 
 async def calls_for(sessions: SessionMaker, candidate_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -652,6 +697,7 @@ async def calls_for(sessions: SessionMaker, candidate_id: uuid.UUID) -> list[dic
                 {
                     "id": str(c.id),
                     "attempt": c.attempt,
+                    "purpose": c.purpose,
                     "channel": c.channel,
                     "status": c.status,
                     "expires_at": c.expires_at.isoformat(),
@@ -679,6 +725,36 @@ async def calls_for(sessions: SessionMaker, candidate_id: uuid.UUID) -> list[dic
                     "prompt_version": c.prompt_version,
                     "model": c.model,
                     "erased": c.erased,
+                    "report": await _report_of(s, c.id),
                 }
             )
         return out
+
+
+async def _report_of(s: AsyncSession, call_id: uuid.UUID) -> dict[str, Any] | None:
+    """Phase 7: the screen report for a completed call, if scored."""
+    from app.db.models import ScreenReport
+
+    r = (
+        await s.execute(select(ScreenReport).where(ScreenReport.call_id == call_id))
+    ).scalar_one_or_none()
+    if r is None:
+        return None
+    return {
+        "band": r.band,
+        "total": r.total,
+        "call_score": r.call_score,
+        "cv_score": r.cv_score,
+        "questions": r.questions,
+        "confirms": r.confirms,
+        "communication": r.communication,
+        "red_flags": r.red_flags,
+        "summary": r.summary,
+        "flags": r.flags,
+        "reasons": r.reasons,
+        "injection_suspected": r.injection_suspected,
+        "prompt_version": r.prompt_version,
+        "model": r.model,
+        "cost_usd": r.cost_usd,
+        "erased": r.erased,
+    }

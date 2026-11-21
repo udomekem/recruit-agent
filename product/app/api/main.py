@@ -263,6 +263,16 @@ def create_app(
                 reason=body.reason,
                 actor_id=actor,
             )
+        elif target in (S.ADVANCED, S.REJECTED) and current.state == S.SCREEN_SCORED:
+            # Phase 7: the decision after the screening call, against the screen report.
+            extra = await decision_extra(
+                p.sessions,
+                candidate_id,
+                choice="advance" if target == S.ADVANCED else "reject",
+                reason=body.reason,
+                actor_id=actor,
+                stage="screen",
+            )
         moved = await apply_transition(
             p.sessions,
             candidate_id=candidate_id,

@@ -37,6 +37,8 @@ class OutgoingEmail:
     subject: str
     text: str
     message_id: str  # "<key@domain>", the same on every attempt
+    # Phase 8: a calendar invite (.ics text, METHOD:REQUEST), attached as invite.ics
+    ics: str | None = None
 
 
 class EmailSender(Protocol):
@@ -75,6 +77,14 @@ def _mime(msg: OutgoingEmail) -> MimeMessage:
     m["Message-ID"] = msg.message_id
     m["Date"] = formatdate(localtime=False)
     m.set_content(msg.text)
+    if msg.ics:
+        m.add_attachment(
+            msg.ics.encode(),
+            maintype="text",
+            subtype="calendar",
+            filename="invite.ics",
+            params={"method": "REQUEST"},
+        )
     return m
 
 
@@ -125,7 +135,7 @@ class ResendSender:
     name: str = "resend"
 
     async def send(self, msg: OutgoingEmail) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "from": msg.sender,
             "to": [msg.to],
             "reply_to": msg.reply_to,
@@ -133,6 +143,16 @@ class ResendSender:
             "text": msg.text,
             "headers": {"Message-ID": msg.message_id},
         }
+        if msg.ics:
+            import base64
+
+            payload["attachments"] = [
+                {
+                    "filename": "invite.ics",
+                    "content": base64.b64encode(msg.ics.encode()).decode(),
+                    "content_type": "text/calendar; method=REQUEST",
+                }
+            ]
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Idempotency-Key": msg.message_id.strip("<>"),

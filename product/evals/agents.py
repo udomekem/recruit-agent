@@ -49,6 +49,16 @@ _RUNTIME: dict[str, Any] = {}
 
 def prepare_runtime(agent: str, *, max_calls: int, version: str = "v1") -> None:
     """Build the real model client once per check, with a call ceiling."""
+    if agent == "booking_caller":
+        from evals.booking_agents import prepare as prepare_booking
+
+        prepare_booking(max_calls)
+        return
+    if agent == "transcript_scorer":
+        from evals.transcript_agents import prepare as prepare_transcript
+
+        prepare_transcript(max_calls)
+        return
     if agent in ("screen_caller", "screen_judge"):
         from evals.screen_agents import prepare as prepare_screen
 
@@ -431,3 +441,21 @@ def get_agent(name: str, version: str) -> AgentFn:
         return AGENTS[name][version]
     except KeyError as exc:
         raise HarnessError(f"unknown agent {name} {version}") from exc
+
+
+def _phase7() -> None:
+    from evals.transcript_agents import transcript_scorer_v1
+
+    AGENTS["transcript_scorer"] = {"v1": transcript_scorer_v1}
+
+
+_phase7()
+
+
+def _phase8() -> None:
+    from evals.booking_agents import booking_caller_v1
+
+    AGENTS["booking_caller"] = {"v1": booking_caller_v1}
+
+
+_phase8()

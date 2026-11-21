@@ -17,7 +17,8 @@ MIN_OVERRIDE_REASON = 10
 
 
 def is_override(recommended: str, decision: str) -> bool:
-    return (recommended == "reject" and decision == "shortlist") or (
+    """Phase 7: "advance" after the screening call counts like "shortlist"."""
+    return (recommended == "reject" and decision in ("shortlist", "advance")) or (
         recommended == "advance" and decision == "reject"
     )
 

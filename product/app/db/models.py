@@ -258,10 +258,15 @@ class Decision(Base):
     recommended: Mapped[str] = mapped_column(
         String(10), nullable=False
     )  # advance|maybe|reject|none
-    decision: Mapped[str] = mapped_column(String(10), nullable=False)  # shortlist | reject
+    decision: Mapped[str] = mapped_column(
+        String(10), nullable=False
+    )  # shortlist | reject | advance
     override: Mapped[bool] = mapped_column(Boolean, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     actor_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Phase 7: cv (after the CV score) or screen (after the screening call's report)
+    stage: Mapped[str] = mapped_column(String(10), nullable=False, default="cv")
+    report_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -517,7 +522,9 @@ class ScreenCall(Base):
     hash. Erasure clears captures, questions and the turns' text."""
 
     __tablename__ = "screen_calls"
-    __table_args__ = (UniqueConstraint("candidate_id", "attempt", name="uq_screen_attempt"),)
+    __table_args__ = (
+        UniqueConstraint("candidate_id", "purpose", "attempt", name="uq_screen_attempt"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     candidate_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -526,6 +533,8 @@ class ScreenCall(Base):
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), nullable=False, index=True)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     channel: Mapped[str] = mapped_column(String(10), nullable=False)  # chat|web|phone|test|sim
+    # Phase 8: the same call machinery books the interview
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False, default="screen")
     status: Mapped[str] = mapped_column(String(14), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -569,6 +578,98 @@ class ScreenTurn(Base):
     step: Mapped[str] = mapped_column(String(80), nullable=False)
     source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # fixed|model|safe_line
     checks: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class ScreenReport(Base):
+    """Phase 7: the screen report for one completed call. The model scored the job
+    questions; code made the confirms, call score, total and band. Erasure clears the
+    quotes, notes and summary and keeps the numbers and versions."""
+
+    __tablename__ = "screen_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidates.id"), nullable=False, index=True
+    )
+    call_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("screen_calls.id"), nullable=False, unique=True
+    )
+    score_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("scores.id"), nullable=True)
+    questions: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    confirms: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    communication: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    red_flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    call_score: Mapped[float | None] = mapped_column(nullable=True)
+    cv_score: Mapped[float] = mapped_column(nullable=False)
+    total: Mapped[float] = mapped_column(nullable=False)
+    band: Mapped[str] = mapped_column(String(10), nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    injection_suspected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    prompt_id: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(nullable=True)
+    attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    erased: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+# ---- Phase 8: booking the interview -----------------------------------------------------
+
+
+class InterviewHours(Base):
+    """The interviewer's weekly hours for a job (local calendar). Missing: the defaults
+    (weekdays 9 to 12 and 1 to 5, Sydney, 45 minutes)."""
+
+    __tablename__ = "interview_hours"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    weekly: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    timezone: Mapped[str] = mapped_column(String(60), nullable=False)
+    length_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=45)
+    interviewer_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    calendar_provider: Mapped[str] = mapped_column(String(10), nullable=False, default="local")
+    updated_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class Booking(Base):
+    """One interview per candidate. A live (job, start) is unique: Postgres refuses a
+    double booking, whatever two calls race."""
+
+    __tablename__ = "bookings"
+    __table_args__ = (
+        UniqueConstraint("candidate_id", name="uq_booking_candidate"),
+        Index(
+            "uq_booking_slot",
+            "job_id",
+            "starts_at",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    candidate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("candidates.id"), nullable=False)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), nullable=False, index=True)
+    call_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("screen_calls.id"), nullable=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    candidate_tz: Mapped[str] = mapped_column(String(60), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)  # confirmed|invited|cancelled
+    ical_uid: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    provider: Mapped[str] = mapped_column(String(10), nullable=False, default="local")
+    provider_event_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    outbox_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

@@ -147,14 +147,18 @@ def determinism(cases: list[Case], runs: Runs) -> tuple[float, float, list[dict[
 
 
 def metrics() -> dict[str, MetricFn]:
+    from evals.booking_metrics import METRICS as BOOKING
     from evals.cv_metrics import METRICS as CV
     from evals.match_metrics import METRICS as MATCH
     from evals.reject_metrics import METRICS as REJECT
     from evals.rubric_metrics import METRICS as RUBRIC
     from evals.score_metrics import METRICS as SCORE
     from evals.screen_metrics import METRICS as SCREEN
+    from evals.transcript_metrics import METRICS as TRANSCRIPT
 
     return {
+        **TRANSCRIPT,
+        **BOOKING,
         "exact_match": exact_match,
         "determinism": determinism,
         **RUBRIC,
@@ -468,6 +472,18 @@ def push_to_langfuse(report: Report, settings: Any) -> list[str]:
                 from evals.score_metrics import item_score as score_item
 
                 return Evaluation(name="agreement", value=score_item(case, output))
+            if _agent == "booking_caller":
+                from evals.booking_metrics import item_score as bk_item
+
+                return Evaluation(name="booking_ok", value=bk_item(case, output))
+            if _agent == "transcript_scorer":
+                from evals.transcript_metrics import item_score as tr_item
+
+                return Evaluation(name="band_ok", value=tr_item(case, output))
+            if _agent in ("screen_rules", "screen_caller", "screen_judge"):
+                from evals.screen_metrics import item_score as screen_item
+
+                return Evaluation(name="screen_ok", value=screen_item(case, output))
             return Evaluation(name="must_have_recall", value=item_score(case, output))
 
         result = client.get_dataset(ds_name).run_experiment(

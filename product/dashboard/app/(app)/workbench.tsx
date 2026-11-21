@@ -9,6 +9,7 @@ import {
   type Rejection,
   type ScoreDetail,
   type ScreenCall,
+  type BookingOut,
 } from "@/lib/api";
 import { BAND_LABEL, FLAG_LABEL, rate, SERIOUS_FLAGS, stateLabel, when } from "@/lib/format";
 import {
@@ -321,6 +322,10 @@ async function CandidateReview({
     // Phase 6: the call tab for any candidate with a job (a practice call needs only the job)
     c.job_id ? maybe(api.get<{ calls: ScreenCall[] }>(`/candidates/${id}/screen-calls`)) : Promise.resolve(null),
   ]);
+  // Phase 8: the booked interview, once there is one
+  const booking = ["BOOKING_CALL_DONE", "INTERVIEW_BOOKED"].includes(c.state)
+    ? ((await maybe(api.get<{ booking: BookingOut | null }>(`/candidates/${id}/booking`)))?.booking ?? null)
+    : null;
   const at = rows.findIndex((r) => r.id === id);
   const prevHref = at > 0 ? `/candidates/${rows[at - 1].id}${qsFor}` : null;
   const nextHref = at >= 0 && at < rows.length - 1 ? `/candidates/${rows[at + 1].id}${qsFor}` : null;
@@ -440,6 +445,7 @@ async function CandidateReview({
         emailTab={emailTab}
         calls={calls?.calls ?? null}
         jobId={c.job_id}
+        booking={booking}
       />
 
       <ReviewPanel
@@ -447,7 +453,11 @@ async function CandidateReview({
         jobId={c.job_id}
         state={c.state}
         version={c.state_version}
-        band={score?.band ?? null}
+        band={
+          c.state === "SCREEN_SCORED"
+            ? ([...(calls?.calls ?? [])].reverse().find((x) => x.report)?.report?.band ?? null)
+            : (score?.band ?? null)
+        }
         prevHref={prevHref}
         nextHref={nextHref}
         erased={c.erased}

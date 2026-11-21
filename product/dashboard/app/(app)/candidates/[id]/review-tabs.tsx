@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { Audit, Rejection, ScoreCriterion, ScreenCall } from "@/lib/api";
+import type { Audit, BookingOut, Rejection, ScoreCriterion, ScreenCall } from "@/lib/api";
 import { stateLabel, VERDICT_LABEL, when } from "@/lib/format";
 import { segments } from "@/lib/highlight";
 
@@ -11,7 +11,16 @@ import { RejectionPanel } from "./rejection-panel";
 
 type Answer = { key: string; value?: unknown; rule: string | null; outcome: string; note?: string };
 type Tab = "requirements" | "cv" | "call" | "email" | "activity";
-const CALL_STATES = new Set(["SCREEN_CALL_QUEUED", "SCREEN_CALL_DONE", "NO_ANSWER", "SCREEN_SCORED"]);
+const CALL_STATES = new Set([
+  "SCREEN_CALL_QUEUED",
+  "SCREEN_CALL_DONE",
+  "NO_ANSWER",
+  "SCREEN_SCORED",
+  "ADVANCED",
+  "BOOKING_CALL_QUEUED",
+  "BOOKING_CALL_DONE",
+  "INTERVIEW_BOOKED",
+]);
 
 function show(v: unknown): string {
   if (v === null || v === undefined) return "not answered";
@@ -39,6 +48,7 @@ export function ReviewTabs(props: {
   emailTab: boolean;
   calls: ScreenCall[] | null;
   jobId: string | null;
+  booking?: BookingOut | null;
 }) {
   const [tab, setTab] = useState<Tab>(
     props.emailTab ? "email" : CALL_STATES.has(props.state) && props.calls?.length ? "call" : "requirements",
@@ -192,7 +202,7 @@ export function ReviewTabs(props: {
           </section>
         ) : null}
 
-        {tab === "call" && props.calls !== null ? <CallPanel calls={props.calls} jobId={props.jobId} /> : null}
+        {tab === "call" && props.calls !== null ? <CallPanel calls={props.calls} jobId={props.jobId} booking={props.booking} /> : null}
 
         {tab === "email" ? (
           <RejectionPanel

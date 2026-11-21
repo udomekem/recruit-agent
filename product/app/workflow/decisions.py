@@ -50,12 +50,27 @@ async def decision_extra(
     choice: str,
     reason: str,
     actor_id: str,
+    stage: str = "cv",
 ) -> Callable[[AsyncSession, Candidate], None]:
     """Check the override reason now (before anything moves) and return the hook that
-    writes the Decision row in the move's transaction."""
+    writes the Decision row in the move's transaction. Phase 7: after the screening call
+    (stage "screen") the recommendation is the screen report's band."""
+    from app.db.models import ScreenReport
+
+    report = None
     async with sessions() as s:
         score = await latest_score(s, candidate_id)
-    recommended = score.band if score is not None else "none"
+        if stage == "screen":
+            report = (
+                await s.execute(
+                    select(ScreenReport)
+                    .where(ScreenReport.candidate_id == candidate_id)
+                    .order_by(ScreenReport.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+    band_from = report if report is not None else score
+    recommended = band_from.band if band_from is not None else "none"
     check_reason(recommended, choice, reason)
     row: dict[str, Any] = {
         "candidate_id": candidate_id,
@@ -65,6 +80,8 @@ async def decision_extra(
         "override": is_override(recommended, choice),
         "reason": reason,
         "actor_id": actor_id,
+        "stage": stage,
+        "report_id": report.id if report is not None else None,
     }
 
     def add(s: AsyncSession, _c: Candidate) -> None:

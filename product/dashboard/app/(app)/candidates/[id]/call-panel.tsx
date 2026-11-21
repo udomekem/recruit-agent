@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 
-import type { CallCapture, ScreenCall } from "@/lib/api";
-import { when } from "@/lib/format";
+import type { BookingOut, CallCapture, ScreenCall, ScreenReport } from "@/lib/api";
+import { BAND_LABEL, when } from "@/lib/format";
 
 import { practiceCall } from "../../actions";
 
@@ -92,6 +92,74 @@ function Confirms({ captures }: { captures: Record<string, CallCapture> }) {
   );
 }
 
+const RED_FLAG: Record<string, string> = {
+  inconsistent_with_cv: "Answers contradict each other",
+  evasive: "Avoided the question",
+  unprofessional: "Unprofessional",
+};
+
+/** Phase 7: the screen report. The model scored the answers with quotes; code made the
+ * call score, total and band. Quotes are the candidate's own words (checked). */
+function Report({ r }: { r: ScreenReport }) {
+  return (
+    <section aria-labelledby="report-h" className="h-contact" style={{ marginBottom: 12 }}>
+      <h3 id="report-h" className="h-section" style={{ marginTop: 0 }}>
+        Screen report · AI recommendation: {BAND_LABEL[r.band] ?? r.band}
+      </h3>
+      <p className="h-meta">
+        Call {r.call_score === null ? "not scored" : r.call_score.toFixed(0)} · CV {r.cv_score.toFixed(1)} · screen
+        total {r.total.toFixed(1)} (60% CV, 40% call)
+      </p>
+      {r.summary ? <p>{r.summary}</p> : null}
+      <ul style={{ paddingLeft: 18, margin: "6px 0" }}>
+        {r.reasons.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+      {r.questions.filter((q) => q.asked).map((q) => (
+        <div key={q.criterion_id} className="h-req">
+          <span className="h-verdict" data-v={q.declined ? "not_met" : (q.points ?? 0) >= 60 ? "met" : (q.points ?? 0) >= 40 ? "partly_met" : "not_met"}>
+            {q.declined ? "Declined" : `${(q.points ?? 0).toFixed(0)}`}
+          </span>
+          <div>
+            <span className="h-rq">{q.criterion_id.replaceAll("_", " ")}</span>
+            {!q.declined ? (
+              <span className="h-rk">
+                relevance {q.relevance} · depth {q.depth} · evidence {q.evidence} (of 5)
+              </span>
+            ) : null}
+            {q.reason ? <p className="h-why">{q.reason}</p> : null}
+            {(q.quotes ?? []).map((quote) => (
+              <p key={quote} className="h-quote" style={{ cursor: "default" }}>
+                &ldquo;{quote}&rdquo;
+              </p>
+            ))}
+          </div>
+        </div>
+      ))}
+      {r.flags.length || r.red_flags.length ? (
+        <p aria-label="Report flags" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {r.flags.map((f) => (
+            <span key={f.kind + f.text} className="h-flag serious">
+              {f.text}
+            </span>
+          ))}
+          {r.red_flags.map((f) => (
+            <span key={f.kind + f.quote} className="h-flag serious" title={f.quote}>
+              {RED_FLAG[f.kind] ?? f.kind}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      {r.communication ? <p className="h-note">Communication (not scored): {r.communication}</p> : null}
+      <p className="h-meta">
+        prompt transcript-scorer {r.prompt_version ?? "none"} · model {r.model ?? "none"}
+        {r.cost_usd ? ` · $${r.cost_usd.toFixed(4)}` : ""}
+      </p>
+    </section>
+  );
+}
+
 function Practice({ jobId }: { jobId: string | null }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<{ url?: string; error?: string } | null>(null);
@@ -120,13 +188,27 @@ function Practice({ jobId }: { jobId: string | null }) {
 }
 
 /** Phase 6: the screening call tab. Transcript text is candidate speech: text nodes only. */
-export function CallPanel({ calls, jobId }: { calls: ScreenCall[]; jobId: string | null }) {
+export function CallPanel({
+  calls,
+  jobId,
+  booking,
+}: {
+  calls: ScreenCall[];
+  jobId: string | null;
+  booking?: BookingOut | null;
+}) {
   const latest = [...calls].reverse();
   return (
     <section aria-labelledby="call-h">
       <h2 id="call-h" className="h-panel-title">
         Screening call
       </h2>
+      {booking ? (
+        <p role="status" className="h-contact" style={{ marginBottom: 12 }}>
+          <strong>Interview booked:</strong> {booking.said} ·{" "}
+          {booking.status === "invited" ? "calendar invite sent" : booking.status}
+        </p>
+      ) : null}
       <p className="h-note">
         Sam, the AI assistant, says it is an AI and asks before recording. It confirms the
         application answers and asks about experience; it makes no decision.
@@ -135,7 +217,8 @@ export function CallPanel({ calls, jobId }: { calls: ScreenCall[]; jobId: string
       {latest.map((c) => (
         <article key={c.id} className="h-event" aria-label={`Call attempt ${c.attempt}`}>
           <h3 className="h-section">
-            Attempt {c.attempt} of 3 · {STATUS[c.status] ?? c.status}
+            {c.purpose === "booking" ? "Booking call" : `Attempt ${c.attempt} of 3`} ·{" "}
+            {STATUS[c.status] ?? c.status}
           </h3>
           <p className="h-meta">
             {c.channel === "phone" ? "Phone" : c.channel === "web" ? "Voice in the browser" : "Typed chat"}
@@ -143,6 +226,7 @@ export function CallPanel({ calls, jobId }: { calls: ScreenCall[]; jobId: string
             {c.ended_at ? ` · ended ${when(c.ended_at)}` : ""}
             {c.consent_at ? ` · recording agreed ${when(c.consent_at)}` : ""}
           </p>
+          {c.report ? <Report r={c.report} /> : null}
           {c.end_reason ? <p>{c.end_reason}</p> : null}
           {c.flags.length ? (
             <p aria-label="Call flags" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

@@ -51,6 +51,10 @@ export const STATE_LABEL: Record<string, string> = {
   SCREEN_CALL_DONE: "Screening call done",
   NO_ANSWER: "No answer yet",
   SCREEN_SCORED: "Screened",
+  ADVANCED: "Advanced to interview",
+  BOOKING_CALL_QUEUED: "Booking invite sent",
+  BOOKING_CALL_DONE: "Interview time agreed",
+  INTERVIEW_BOOKED: "Interview booked",
 };
 
 export function stateLabel(s: string): string {

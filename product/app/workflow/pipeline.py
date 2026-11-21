@@ -221,6 +221,15 @@ class Pipeline:
             invited = await self._screen_call_real(cand)
             if invited != "stub":
                 return None  # waits for the candidate; the call's end moves it
+        if step == "score_transcript":
+            reported = await self._report_real(cand)
+            if reported != "stub":
+                return reported  # type: ignore[return-value]
+        if step == "booking_call" and await self._has_job(cand):
+            await self._booking_call_real(cand)
+            return None  # waits for the candidate; the booking call's end moves it
+        if step == "book_slot" and await self._has_job(cand):
+            return await self._book_slot_real(cand)
 
         with self.tracer.span(
             f"step:{step}",
@@ -534,6 +543,103 @@ class Pipeline:
         await self.schedule(moved)
         return moved
 
+    async def _booking_call_real(self, cand: Snapshot) -> None:
+        """Phase 8: entering BOOKING_CALL_QUEUED opens a booking call and sends its invite."""
+        from datetime import UTC, datetime
+
+        from app.booking.service import ensure_booking_attempt
+
+        with self.tracer.span("step:booking_call", candidate_id=str(cand.id)) as span:
+            att = await ensure_booking_attempt(self.sessions, cand.id, settings=self.settings)
+            if att is None:
+                span.update(outcome="moved")
+                return
+            if att.outbox_id is not None:
+                await self.queue_delivery(att.outbox_id)
+            wait = max(0, int((att.expires_at - datetime.now(UTC)).total_seconds()) + 5)
+            await self.dispatcher.enqueue(ScreenExpiryJob(att.call_id, 0, defer_seconds=wait))
+            span.update(outcome="invited" if att.created else "already_open")
+
+    async def _book_slot_real(self, cand: Snapshot) -> Snapshot | None:
+        """Phase 8: BOOKING_CALL_DONE to INTERVIEW_BOOKED (T18) once the invite is queued."""
+        from app.booking.service import book_slot
+
+        r = await book_slot(self.sessions, cand.id, settings=self.settings)
+        if r is None:
+            to, reason, outbox_id = S.NEEDS_REVIEW, "no booking found for this candidate", None
+        else:
+            outbox_id, reason = r
+            to = S.INTERVIEW_BOOKED
+        try:
+            moved = await apply_transition(
+                self.sessions,
+                candidate_id=cand.id,
+                to_state=to,
+                actor_type=ActorType.SYSTEM,
+                actor_id="worker:book_slot",
+                reason=reason,
+                expected_state=cand.state,
+                expected_version=cand.state_version,
+                trace_id=self.tracer.current_trace_id(),
+            )
+        except StaleTransition:
+            return None
+        if outbox_id is not None:
+            await self.queue_delivery(outbox_id)
+        await self.schedule(moved)
+        return moved
+
+    async def _has_job(self, cand: Snapshot) -> bool:
+        async with self.sessions() as s:
+            c = await s.get(Candidate, cand.id)
+            return c is not None and c.job_id is not None
+
+    async def _report_real(self, cand: Snapshot) -> Snapshot | None | str:
+        """Phase 7: the screen report. Returns "stub" for test candidates and stub calls."""
+        from app.calls.report_step import run_transcript_score
+        from app.db.models import ScreenReport
+
+        with self.tracer.span(
+            "step:score_transcript",
+            candidate_id=str(cand.id),
+            step="score_transcript",
+            from_state=cand.state.value,
+            prompt_version="transcript-scorer-v1",
+            model=self.settings.model_judgement,
+            input_tokens=0,
+            output_tokens=0,
+            cost_usd=0.0,
+        ) as span:
+            d = await run_transcript_score(self.sessions, self.llm, cand.id, settings=self.settings)
+            if d.use_stub:
+                span.update(outcome="stub")
+                return "stub"
+            span.update(**d.trace)
+            row = d.row
+
+            def add_row(s: object, c: object) -> None:
+                if row is not None:
+                    s.add(ScreenReport(candidate_id=cand.id, **row))  # type: ignore[attr-defined]
+
+            try:
+                moved = await apply_transition(
+                    self.sessions,
+                    candidate_id=cand.id,
+                    to_state=d.to_state,
+                    actor_type=ActorType.SYSTEM,
+                    actor_id="worker:score_transcript",
+                    reason=d.reason,
+                    expected_state=cand.state,
+                    expected_version=cand.state_version,
+                    trace_id=self.tracer.current_trace_id(),
+                    extra=add_row,
+                )
+            except StaleTransition:
+                span.update(outcome="stale")
+                return None
+        await self.schedule(moved)
+        return moved
+
     # ---- screening calls (phase 6) -------------------------------------------------------
 
     async def _screen_call_real(self, cand: Snapshot) -> str:
@@ -603,16 +709,21 @@ class Pipeline:
         assert isinstance(ending, Ending)
         if ending.candidate_id is None:
             return None
-        to = transition_for(ending.status)
+        if ending.purpose == "booking":
+            # Phase 8: a booking (T17) or, for anything else, the recruiter arranges it (T26)
+            to = S.BOOKING_CALL_DONE if ending.status == "completed" else S.NEEDS_REVIEW
+            from_state = S.BOOKING_CALL_QUEUED
+        else:
+            to, from_state = transition_for(ending.status), S.SCREEN_CALL_QUEUED
         try:
             moved = await apply_transition(
                 self.sessions,
                 candidate_id=ending.candidate_id,
                 to_state=to,
                 actor_type=ActorType.SYSTEM,
-                actor_id="screen-call",
+                actor_id=f"{ending.purpose}-call",
                 reason=ending.reason,
-                expected_state=S.SCREEN_CALL_QUEUED,
+                expected_state=from_state,
                 trace_id=self.tracer.current_trace_id(),
             )
         except (StaleTransition, CandidateNotFound):

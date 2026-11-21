@@ -2,14 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { Audit, Rejection, ScoreCriterion } from "@/lib/api";
+import type { Audit, Rejection, ScoreCriterion, ScreenCall } from "@/lib/api";
 import { stateLabel, VERDICT_LABEL, when } from "@/lib/format";
 import { segments } from "@/lib/highlight";
 
+import { CallPanel } from "./call-panel";
 import { RejectionPanel } from "./rejection-panel";
 
 type Answer = { key: string; value?: unknown; rule: string | null; outcome: string; note?: string };
-type Tab = "requirements" | "cv" | "email" | "activity";
+type Tab = "requirements" | "cv" | "call" | "email" | "activity";
+const CALL_STATES = new Set(["SCREEN_CALL_QUEUED", "SCREEN_CALL_DONE", "NO_ANSWER", "SCREEN_SCORED"]);
 
 function show(v: unknown): string {
   if (v === null || v === undefined) return "not answered";
@@ -35,8 +37,12 @@ export function ReviewTabs(props: {
   access: { what: string; actor_id: string; at: string }[];
   rejection: Rejection | null;
   emailTab: boolean;
+  calls: ScreenCall[] | null;
+  jobId: string | null;
 }) {
-  const [tab, setTab] = useState<Tab>(props.emailTab ? "email" : "requirements");
+  const [tab, setTab] = useState<Tab>(
+    props.emailTab ? "email" : CALL_STATES.has(props.state) && props.calls?.length ? "call" : "requirements",
+  );
   const [active, setActive] = useState<number | null>(null);
   const criteria = useMemo(() => props.criteria ?? [], [props.criteria]);
   const quotes = useMemo(() => criteria.map((c) => (c.verdict === "not_met" ? null : c.quote)), [criteria]);
@@ -51,6 +57,7 @@ export function ReviewTabs(props: {
   const tabs: [Tab, string][] = [
     ["requirements", "Requirements"],
     ["cv", "CV"],
+    ...(props.calls !== null ? ([["call", "Screening call"]] as [Tab, string][]) : []),
     ...(props.emailTab ? ([["email", "Rejection email"]] as [Tab, string][]) : []),
     ["activity", "Activity"],
   ];
@@ -184,6 +191,8 @@ export function ReviewTabs(props: {
             </div>
           </section>
         ) : null}
+
+        {tab === "call" && props.calls !== null ? <CallPanel calls={props.calls} jobId={props.jobId} /> : null}
 
         {tab === "email" ? (
           <RejectionPanel

@@ -84,7 +84,29 @@ class InboxMessageJob:
         return f"inbox:{self.message_id}"
 
 
-QueuedJob = AdvanceJob | RubricJob | RescoreJob | DeliveryJob | InboxPollJob | InboxMessageJob
+@dataclass(frozen=True)
+class ScreenExpiryJob:
+    """Phase 6: check one call attempt when its link expires (or again later if the call
+    is still going). The check number is in the id so a re-check is a new job."""
+
+    call_id: uuid.UUID
+    check: int = 0
+    defer_seconds: int = 0
+
+    @property
+    def queue_id(self) -> str:
+        return f"screen_expiry:{self.call_id}:{self.check}"
+
+
+QueuedJob = (
+    AdvanceJob
+    | RubricJob
+    | RescoreJob
+    | DeliveryJob
+    | InboxPollJob
+    | InboxMessageJob
+    | ScreenExpiryJob
+)
 
 
 class Dispatcher(Protocol):
@@ -114,6 +136,15 @@ class ArqDispatcher:
         if isinstance(job, InboxMessageJob):
             await self._pool.enqueue_job(
                 "process_inbox_message", str(job.message_id), _job_id=job.queue_id
+            )
+            return
+        if isinstance(job, ScreenExpiryJob):
+            await self._pool.enqueue_job(
+                "screen_expiry",
+                str(job.call_id),
+                job.check,
+                _job_id=job.queue_id,
+                _defer_by=job.defer_seconds or None,
             )
             return
         if isinstance(job, DeliveryJob):

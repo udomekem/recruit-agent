@@ -334,6 +334,8 @@ class OutboundEmail(Base):
     draft_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("rejection_drafts.id"), nullable=True
     )
+    # Phase 6: kind screen_invite points at its call attempt (the link is built at delivery)
+    screen_call_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     message_id: Mapped[str] = mapped_column(String(250), nullable=False, unique=True)
     subject: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -502,6 +504,71 @@ class JobMatch(Base):
     model: Mapped[str | None] = mapped_column(String(60), nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(nullable=True)
     attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+# ---- Phase 6: screening calls -----------------------------------------------------------
+
+
+class ScreenCall(Base):
+    """One screening call attempt (an invite). The link token is never stored, only its
+    hash. Erasure clears captures, questions and the turns' text."""
+
+    __tablename__ = "screen_calls"
+    __table_args__ = (UniqueConstraint("candidate_id", "attempt", name="uq_screen_attempt"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    candidate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("candidates.id"), nullable=True, index=True
+    )  # null: a recruiter test call
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), nullable=False, index=True)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    channel: Mapped[str] = mapped_column(String(10), nullable=False)  # chat|web|phone|test|sim
+    status: Mapped[str] = mapped_column(String(14), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    step: Mapped[str] = mapped_column(String(80), nullable=False, default="opening")
+    step_tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hostile_turns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_turns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    captures: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    candidate_questions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    preferred_time: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    vapi_call_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    turns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    latencies_ms: Mapped[list[float]] = mapped_column(JSONB, nullable=False, default=list)
+    prompt_id: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    erased: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class ScreenTurn(Base):
+    __tablename__ = "screen_turns"
+    __table_args__ = (UniqueConstraint("call_id", "position", name="uq_screen_turn"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    call_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("screen_calls.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    speaker: Mapped[str] = mapped_column(String(10), nullable=False)  # sam|candidate
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    step: Mapped[str] = mapped_column(String(80), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # fixed|model|safe_line
+    checks: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

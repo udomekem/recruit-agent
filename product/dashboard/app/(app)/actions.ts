@@ -210,3 +210,16 @@ export async function pickJob(form: FormData): Promise<void> {
     "Job set. The CV is being scored.",
   );
 }
+
+/** Phase 6: a practice screening call for a job (no candidate; nothing moves). */
+export async function practiceCall(jobId: string): Promise<{ url?: string; error?: string }> {
+  await requireSession();
+  if (!/^[0-9a-f-]{36}$/.test(jobId)) return { error: "Unknown job." };
+  try {
+    const r = await api.post<{ url: string }>(`/jobs/${jobId}/test-call`);
+    return { url: r.url };
+  } catch (e) {
+    if (e instanceof ApiError) return { error: e.detail };
+    throw e;
+  }
+}

@@ -282,3 +282,8 @@ a.h-t1:hover { text-decoration: underline; }
 @media (min-width: 681px) {
   .h-queue { max-height: calc(100vh - 120px); overflow-y: auto; position: sticky; top: 0; align-self: start; }
 }
+
+/* Phase 6: screening call transcript */
+.h-transcript { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; font-size: 13px; }
+.h-transcript li { padding: 6px 10px; border-radius: 8px; background: var(--h-surface-2, rgba(127,127,127,.08)); white-space: pre-wrap; }
+.h-transcript li[data-speaker="candidate"] { margin-left: 24px; }

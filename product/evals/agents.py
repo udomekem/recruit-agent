@@ -49,6 +49,11 @@ _RUNTIME: dict[str, Any] = {}
 
 def prepare_runtime(agent: str, *, max_calls: int, version: str = "v1") -> None:
     """Build the real model client once per check, with a call ceiling."""
+    if agent in ("screen_caller", "screen_judge"):
+        from evals.screen_agents import prepare as prepare_screen
+
+        prepare_screen(agent, version, max_calls)
+        return
     if agent == "job_matcher":
         from evals.match_agents import prepare as prepare_match
 
@@ -406,6 +411,17 @@ def _phase5b() -> None:
 
 
 _phase5b()
+
+
+def _phase6() -> None:
+    from evals.screen_agents import screen_caller_v1, screen_judge_v1, screen_rules_v1
+
+    AGENTS["screen_rules"] = {"v1": screen_rules_v1}
+    AGENTS["screen_caller"] = {"v1": screen_caller_v1}
+    AGENTS["screen_judge"] = {"v1": screen_judge_v1}
+
+
+_phase6()
 
 
 def get_agent(name: str, version: str) -> AgentFn:

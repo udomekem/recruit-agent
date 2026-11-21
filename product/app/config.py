@@ -88,6 +88,26 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:3000/inbox/callback"
 
+    # Screening calls (phase 6). Typed chat calls need nothing external; voice needs Vapi
+    # keys, a stored assistant (`make vapi-setup`) and a public URL (`make tunnel`); phone
+    # also needs phone_calls_enabled and a Vapi phone number id. The link secret signs
+    # call links (`make local-env` writes one).
+    public_base_url: str = "http://localhost:8000"
+    screen_link_secret: SecretStr | None = None
+    screen_link_hours: int = Field(default=72, ge=1)
+    screen_max_turns: int = Field(default=40, ge=6)
+    screen_job_questions: int = Field(default=2, ge=0, le=4)
+    calling_timezone: str = "Australia/Sydney"
+    calling_hours_start: int = Field(default=9, ge=0, le=23)
+    calling_hours_end: int = Field(default=18, ge=1, le=24)
+    vapi_api_url: str = "https://api.vapi.ai"
+    vapi_private_key: SecretStr | None = None
+    vapi_public_key: str = ""
+    vapi_server_secret: SecretStr | None = None
+    vapi_assistant_id: str = ""
+    vapi_phone_number_id: str = ""
+    vapi_server_url: str = ""
+
     # Intake (phase 1)
     company_name: str = "Northwind Talent (demo)"
     cv_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
@@ -109,6 +129,9 @@ class Settings(BaseSettings):
         "resend_api_key",
         "inbox_token_key",
         "google_client_secret",
+        "screen_link_secret",
+        "vapi_private_key",
+        "vapi_server_secret",
         mode="before",
     )
     @classmethod

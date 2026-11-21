@@ -152,6 +152,7 @@ def metrics() -> dict[str, MetricFn]:
     from evals.reject_metrics import METRICS as REJECT
     from evals.rubric_metrics import METRICS as RUBRIC
     from evals.score_metrics import METRICS as SCORE
+    from evals.screen_metrics import METRICS as SCREEN
 
     return {
         "exact_match": exact_match,
@@ -161,6 +162,7 @@ def metrics() -> dict[str, MetricFn]:
         **SCORE,
         **MATCH,
         **REJECT,
+        **SCREEN,
     }
 
 

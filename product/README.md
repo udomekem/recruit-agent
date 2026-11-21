@@ -41,6 +41,19 @@ email with the collection notice (in Mailpit). Gmail (read only, one label) need
 Google Cloud OAuth client: set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`
 and add `http://localhost:3000/inbox/callback` as its redirect address.
 
+Screening calls (phase 6): shortlisting a candidate sends them an invite (in Mailpit) with
+a link to a call page. Sam, the AI assistant, says it is an AI, asks before recording,
+confirms the five application answers, asks two questions from the job's top
+requirements, answers questions from the job ad only, and closes. Code runs the script and
+checks every line; the model only reads answers and phrases questions. `make demo-call`
+shortlists a demo candidate and prints the link; open it and choose "Type with Sam". The
+candidate page's Screening call tab shows the attempts, confirmed answers (changes
+marked), flags and the transcript, and offers a practice call for the job.
+Voice needs a Vapi account: put `VAPI_PRIVATE_KEY` and `VAPI_PUBLIC_KEY` in `.env`, run
+`make tunnel` (a Cloudflare quick tunnel; it creates or updates the Vapi assistant), then
+restart the API. Phone calls also need `PHONE_CALLS_ENABLED=true` and a Vapi phone number
+(a Twilio Australian number), and happen only 09:00 to 18:00 on weekdays, Sydney time.
+
 Tests and the fast evals need no API key: `make services && make test && make eval`.
 
 ## Commands
@@ -57,6 +70,9 @@ Tests and the fast evals need no API key: `make services && make test && make ev
 | `make eval-reject` | Rejection writer (DeepSeek) graded by a GPT judge, judge calibration, fairness and injection (about $0.40) |
 | `make eval-match` | Job matcher evals: code rules, clear and unclear CVs, fairness pairs, attacked CVs (real model, about $0.06, 10 minutes) |
 | `make demo-inbox` | Email three synthetic CVs to the local test inbox (Mailpit) |
+| `make eval-screen` | Screening call simulator: 10 personas x 3 runs (GPT plays the candidate), fairness pairs, latency one call at a time, grader calibration (about $0.60, 30 minutes) |
+| `make demo-call` | Shortlist a demo candidate and print their call link (needs `make up`) |
+| `make tunnel` / `make vapi-setup` | Public URL for Vapi and the voice assistant (needs Vapi keys) |
 | `make smoke` | One real model call (kie.ai DeepSeek by default) through the LLM client; prints the Langfuse trace URL |
 | `make migrate` | Apply database migrations |
 | `make demo-seed-offline` / `make demo-seed` | Demo jobs and candidates: no model, or through the API with the real model (about $0.15) |
@@ -93,6 +109,8 @@ Recruiter actions: `shortlist`, `reject`, `send-rejection`, `advance`, `resolve-
 | `app/rejection/` | Phase 5: reason sources, hard rule checks, the draft step, edits, the outbox and delivery |
 | `app/inbox/` | Phase 5B: mailbox providers (Mailpit, Gmail, fake), code rules, polling and ingest, job matching, Gmail sign in, token encryption |
 | `app/agents/job_matcher.py` | The job matcher agent (prompt `job-matcher` v2) |
+| `app/calls/` | Phase 6: the call script and its rules, reply checks, the call brain, calls in the database (links, turns, endings), Vapi |
+| `app/agents/screen_caller.py` | Sam's turn reader (prompt `screen-caller` v1) |
 | `app/integrations/email.py` | Email providers: log (tests), Mailpit (local), Resend (real, switched off) |
 | `evals/` | Harness, suites (thresholds), datasets (synthetic only), reports |
 | `migrations/` | Alembic |

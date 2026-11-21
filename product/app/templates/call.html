@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Screening call: {{ job_title }} · {{ company }}{% endblock %}
+{% block body %}
+<style>
+  #log { display:flex; flex-direction:column; gap:10px; min-height:120px; max-height:55vh; overflow-y:auto; margin-bottom:12px; }
+  .msg { padding:10px 14px; border-radius:12px; max-width:85%; white-space:pre-wrap; }
+  .sam { background:#eef2fb; align-self:flex-start; }
+  .candidate { background:var(--accent); color:#fff; align-self:flex-end; }
+  .who { font-size:.8rem; color:var(--muted); margin-bottom:2px; }
+  .candidate .who { color:#dfe7fb; }
+  #composer { display:flex; gap:8px; }
+  #composer textarea { min-height:48px; flex:1; }
+  #composer button, .row button { margin-top:0; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  .secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  [hidden] { display:none !important; }
+</style>
+
+<div class="card">
+  <h1>A few quick questions</h1>
+  <p class="meta">{{ company }} · {{ job_title }}</p>
+</div>
+
+<div class="card" id="intro" {% if ended %}hidden{% endif %}>
+  <h2>Before we start</h2>
+  <p><strong>Sam is an AI assistant, not a person.</strong> Sam will ask you to confirm the
+    answers from your application and a couple of questions about your experience. It takes
+    about ten minutes.</p>
+  <p><strong>This call is recorded and transcribed</strong> so the hiring team can review it.
+    Sam will ask for your OK first. You can say no, or ask for a person instead, at any time.</p>
+  <details><summary>How we handle your information</summary>
+    <ul class="notice">{% for p in notice %}<li>{{ p }}</li>{% endfor %}</ul>
+  </details>
+  <div class="row">
+    {% if voice %}<button id="voice-start" type="button">Talk to Sam (voice)</button>{% endif %}
+    <button id="chat-start" type="button" {% if voice %}class="secondary"{% endif %}>Type with Sam</button>
+  </div>
+  <p class="small" id="voice-note" {% if not voice %}hidden{% endif %}>Voice uses your microphone; your browser will ask first.</p>
+</div>
+
+<div class="card" id="call" hidden>
+  <div id="log" aria-live="polite"></div>
+  <form id="composer">
+    <label for="say" class="small" style="margin:0">Your answer</label>
+    <textarea id="say" maxlength="2000" required></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+  <div class="row"><button id="hangup" type="button" class="secondary" hidden>End voice call</button></div>
+  <p class="small" id="status" role="status"></p>
+</div>
+
+<div class="card" id="done" {% if not ended %}hidden{% endif %}>
+  <h2>Thank you</h2>
+  <p>This call has finished. The hiring team will be in touch. You can close this page.</p>
+</div>
+
+<script type="module">
+const token = {{ token|tojson }};
+const voice = {{ voice|tojson }};
+const base = `/call/${encodeURIComponent(token)}`;
+const $ = (id) => document.getElementById(id);
+let turns = [];
+let busy = false;
+
+function render(view) {
+  turns = view.turns;
+  const log = $("log");
+  log.replaceChildren(...turns.map((t) => {
+    const d = document.createElement("div");
+    d.className = `msg ${t.speaker}`;
+    const w = document.createElement("div");
+    w.className = "who";
+    w.textContent = t.speaker === "sam" ? "Sam (AI assistant)" : "You";
+    d.append(w, document.createTextNode(t.text));
+    return d;
+  }));
+  log.scrollTop = log.scrollHeight;
+  if (view.ended) {
+    $("composer").hidden = true;
+    $("hangup").hidden = true;
+    $("done").hidden = false;
+  }
+}
+
+async function post(path, body) {
+  const r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || "Something went wrong. Please try again.");
+  return data;
+}
+
+async function begin(channel) {
+  $("intro").hidden = true;
+  $("call").hidden = false;
+  render(await post("/start", { channel }));
+}
+
+$("chat-start").addEventListener("click", () => begin("chat").catch((e) => ($("status").textContent = e.message)));
+
+$("composer").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("say").value.trim();
+  if (!text || busy) return;
+  busy = true;
+  $("send").disabled = true;
+  $("status").textContent = "Sam is typing…";
+  try {
+    render(await post("/turn", { text, after: turns.length }));
+    $("say").value = "";
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").textContent = e.message;
+  } finally {
+    busy = false;
+    $("send").disabled = false;
+    $("say").focus();
+  }
+});
+
+if (voice) {
+  $("voice-start").addEventListener("click", async () => {
+    try {
+      const { default: Vapi } = await import("https://esm.sh/@vapi-ai/web@2");
+      await begin("web");
+      $("composer").hidden = true;
+      $("hangup").hidden = false;
+      const vapi = new Vapi(voice.public_key);
+      const poll = setInterval(async () => {
+        const r = await fetch(base + "/turns");
+        if (r.ok) render(await r.json());
+      }, 2000);
+      vapi.on("call-end", async () => {
+        clearInterval(poll);
+        await post("/hangup").catch(() => {});
+        const r = await fetch(base + "/turns");
+        if (r.ok) render(await r.json());
+        $("status").textContent = "The voice call has ended.";
+      });
+      vapi.on("error", () => ($("status").textContent = "The voice call had a problem. You can type instead by reloading this page."));
+      $("hangup").addEventListener("click", () => vapi.stop());
+      await vapi.start(voice.assistant_id, { metadata: { screen_token: token }, variableValues: { screen_token: token } });
+      $("status").textContent = "Connected. Sam will speak first.";
+    } catch (e) {
+      $("status").textContent = "Voice is not available right now. Please use Type with Sam.";
+      $("call").hidden = false;
+    }
+  });
+}
+</script>
+{% endblock %}

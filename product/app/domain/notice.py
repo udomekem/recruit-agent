@@ -33,6 +33,35 @@ CONSENT_LABEL = (
 )
 
 
+def screen_invite_text(
+    *,
+    first_name: str | None,
+    company: str,
+    job_title: str,
+    link: str,
+    expires: str,
+    reply_to: str,
+    attempt: int,
+) -> str:
+    """Phase 6: the screening call invite. States up front that Sam is an AI and that the
+    call is recorded; no decision, no score, no promise. The link is built at delivery."""
+    again = " We weren't able to talk last time, so here is a new link." if attempt > 1 else ""
+    lines = [
+        f"Hi {first_name}," if first_name else "Hi,",
+        f"Thank you for your application for the {job_title} role at {company}. We'd like "
+        f"to ask you a few quick questions.{again}",
+        "Sam, our AI assistant, can do this with you whenever suits you before the link "
+        "expires. It takes about ten minutes in your web browser, by voice or by typing:",
+        link,
+        "Sam will tell you it is an AI and will ask before the call is recorded and "
+        "transcribed. If you would rather speak with a person, reply to this email.",
+        f"This link is for you only and expires on {expires}.",
+        f"Questions, or want us to delete your application and data? Contact {reply_to}.",
+        f"{company} Recruitment",
+    ]
+    return "\n\n".join(lines)
+
+
 def acknowledgement_text(
     *, first_name: str | None, company: str, job_title: str | None, reply_to: str
 ) -> str:

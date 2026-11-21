@@ -187,6 +187,40 @@ export type Outbox = {
 
 export type Rejection = { draft: Draft | null; versions: number; outbox: Outbox | null };
 
+// ---- screening calls (phase 6) -----------------------------------------------------------
+
+export type CallCapture = {
+  value?: unknown;
+  said?: string;
+  application_value?: unknown;
+  changed?: boolean;
+  unclear?: boolean;
+  answered?: boolean;
+};
+
+export type ScreenCall = {
+  id: string;
+  attempt: number;
+  channel: string;
+  status: string;
+  expires_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+  consent_at: string | null;
+  captures: Record<string, CallCapture>;
+  flags: { kind: string; turn: number; note: string }[];
+  candidate_questions: string[];
+  preferred_time: string | null;
+  turns: { position: number; speaker: string; text: string; step: string; source: string | null }[];
+  cost_usd: number;
+  model_calls: number;
+  latency_p95_ms: number | null;
+  prompt_version: string | null;
+  model: string | null;
+  erased: boolean;
+};
+
 export type RejectionQueue = {
   drafts: {
     id: string;

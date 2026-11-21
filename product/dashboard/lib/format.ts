@@ -47,6 +47,10 @@ export const STATE_LABEL: Record<string, string> = {
   REJECTION_SENT: "Rejected (email sent)",
   NEEDS_REVIEW: "Needs review",
   WITHDRAWN: "Withdrawn",
+  SCREEN_CALL_QUEUED: "Screening call invited",
+  SCREEN_CALL_DONE: "Screening call done",
+  NO_ANSWER: "No answer yet",
+  SCREEN_SCORED: "Screened",
 };
 
 export function stateLabel(s: string): string {

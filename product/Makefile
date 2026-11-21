@@ -1,7 +1,7 @@
 # Thin wrappers over Python entry points. Run from product/ inside Ubuntu (WSL2).
 UV ?= uv
 
-.PHONY: help local-env up down services logs migrate test lint typecheck eval eval-full eval-rubric eval-cv eval-score eval-reject eval-selftest smoke ci demo-seed demo-seed-offline demo-inbox dashboard-check e2e eval-match
+.PHONY: help local-env up down services logs migrate test lint typecheck eval eval-full eval-rubric eval-cv eval-score eval-reject eval-selftest smoke ci demo-seed demo-seed-offline demo-inbox dashboard-check e2e eval-match eval-screen vapi-setup tunnel demo-call
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -79,3 +79,15 @@ demo-inbox:    ## email three synthetic CVs to the local test inbox (needs make 
 	$(UV) run python -m scripts.demo_inbox
 eval-match: ## Job matcher evals with the real model (phase 5B, about $0.10)
 	uv run python -m evals run --suite match
+
+eval-screen:   ## screening call simulator: 10 personas x 3 runs + fairness + judge (real models, about $$0.60, ~20 min)
+	$(UV) run python -m evals run --suite screen
+
+vapi-setup:    ## create or update the Vapi assistant for voice calls (needs VAPI_PRIVATE_KEY, VAPI_SERVER_URL)
+	$(UV) run python -m scripts.vapi_setup
+
+tunnel:        ## public URL for Vapi to reach the local API (Cloudflare quick tunnel), then updates the assistant
+	bash scripts/tunnel.sh
+
+demo-call:     ## shortlist one demo candidate and print their call link (needs make up)
+	$(UV) run python -m scripts.demo_call

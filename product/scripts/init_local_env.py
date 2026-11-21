@@ -34,6 +34,9 @@ def generated() -> dict[str, str]:
         "S3_SECRET_KEY": password,
         # phase 5B: Fernet key for stored inbox tokens
         "INBOX_TOKEN_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(),
+        # phase 6: signs screening call links; shared secret Vapi sends to our server
+        "SCREEN_LINK_SECRET": secrets.token_urlsafe(32),
+        "VAPI_SERVER_SECRET": secrets.token_urlsafe(32),
     }
 
 

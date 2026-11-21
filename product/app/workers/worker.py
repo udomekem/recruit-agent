@@ -102,6 +102,13 @@ async def process_inbox_message(ctx: dict[str, Any], message_id: str) -> str:
     return result
 
 
+async def screen_expiry(ctx: dict[str, Any], call_id: str, check: int = 0) -> str:
+    pipeline: Pipeline = ctx["pipeline"]
+    result = await pipeline.screen_expiry(uuid.UUID(call_id), check)
+    pipeline.tracer.flush()
+    return result
+
+
 async def poll_inboxes(ctx: dict[str, Any]) -> int:
     """Cron: queue a poll for every active mailbox (phase 5B brief Q3: every 2 minutes)."""
     pipeline: Pipeline = ctx["pipeline"]
@@ -119,6 +126,7 @@ class WorkerSettings:
         deliver_email,
         poll_inbox,
         process_inbox_message,
+        screen_expiry,
     ]
     cron_jobs: ClassVar[list[Any]] = [cron(poll_inboxes, minute=_POLL_MINUTES, run_at_startup=True)]
     on_startup = startup

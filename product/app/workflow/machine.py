@@ -266,6 +266,10 @@ async def erase_personal_data(
         from app.rejection.outbox import cancel_on_erasure
 
         await cancel_on_erasure(s, cand.id)
+        # Phase 6: call transcripts and captures go; open calls end.
+        from app.calls.service import erase_calls
+
+        await erase_calls(s, cand.id)
 
         # Scores keep total, band and versions for the audit record; the CV quotes,
         # reasons and answer values go (phase 3 design Q5).

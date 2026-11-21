@@ -284,6 +284,29 @@ async def deliver(
                 job_title=job.title if job else None,
                 reply_to=settings.email_reply_to,
             )
+        elif row.kind == "screen_invite":
+            from app.calls.service import call_url
+            from app.db.models import ScreenCall
+            from app.domain.notice import screen_invite_text
+
+            call = await s.get(ScreenCall, row.screen_call_id) if row.screen_call_id else None
+            job = await s.get(Job, cand.job_id) if cand.job_id else None
+            if call is None or call.status not in ("invited", "in_progress"):
+                row.status = "cancelled"
+                row.last_error = "the call attempt is no longer open"
+                return Delivery("cancelled", attempts=row.attempts)
+            from zoneinfo import ZoneInfo
+
+            local = call.expires_at.astimezone(ZoneInfo(settings.calling_timezone))
+            text = screen_invite_text(
+                first_name=first_name_of(cand.full_name),
+                company=settings.company_name,
+                job_title=job.title if job else "the",
+                link=call_url(call.id, settings),
+                expires=local.strftime("%A %-d %B at %-I:%M %p"),
+                reply_to=settings.email_reply_to,
+                attempt=call.attempt,
+            )
         else:
             draft = await s.get(RejectionDraft, row.draft_id) if row.draft_id else None
             text = full_text(

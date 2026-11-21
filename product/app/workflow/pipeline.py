@@ -44,6 +44,7 @@ from app.workflow.dispatch import (
     InlineDispatcher,
     RescoreJob,
     RubricJob,
+    ScreenExpiryJob,
 )
 from app.workflow.jobs import JobNotFound, JobSnapshot, get_job, save_rubric, transition_job
 from app.workflow.machine import (
@@ -216,6 +217,10 @@ class Pipeline:
             drafted = await self._draft_real(cand)
             if drafted != "stub":
                 return drafted  # type: ignore[return-value]
+        if step == "screen_call":
+            invited = await self._screen_call_real(cand)
+            if invited != "stub":
+                return None  # waits for the candidate; the call's end moves it
 
         with self.tracer.span(
             f"step:{step}",
@@ -529,6 +534,106 @@ class Pipeline:
         await self.schedule(moved)
         return moved
 
+    # ---- screening calls (phase 6) -------------------------------------------------------
+
+    async def _screen_call_real(self, cand: Snapshot) -> str:
+        """Entering SCREEN_CALL_QUEUED: make sure an attempt is open, send its invite and
+        queue the expiry check. Test candidates (no job) keep the stub call."""
+        from datetime import UTC, datetime
+
+        from app.calls.service import ensure_attempt
+
+        async with self.sessions() as s:
+            c = await s.get(Candidate, cand.id)
+            if c is None or c.job_id is None:
+                return "stub"
+        with self.tracer.span(
+            "step:screen_call", candidate_id=str(cand.id), step="screen_call"
+        ) as span:
+            att = await ensure_attempt(self.sessions, cand.id, settings=self.settings)
+            if att is None:
+                span.update(outcome="moved")
+                return "moved"
+            if att.outbox_id is not None:
+                await self.queue_delivery(att.outbox_id)
+            wait = max(0, int((att.expires_at - datetime.now(UTC)).total_seconds()) + 5)
+            await self.dispatcher.enqueue(ScreenExpiryJob(att.call_id, 0, defer_seconds=wait))
+            if att.created:
+                await self._maybe_phone(att.call_id)
+            span.update(outcome="invited" if att.created else "already_open")
+        return "invited"
+
+    async def _maybe_phone(self, call_id: uuid.UUID) -> None:
+        """Phase 6 phone channel: off unless switched on and keyed, and only inside calling
+        hours. The invite email is sent either way, so a missed call can be done online."""
+        from datetime import UTC, datetime
+
+        from app.calls.service import make_token
+        from app.calls.vapi import PhoneRefused, phone_ready, start_phone_call
+        from app.db.models import ScreenCall
+
+        if not phone_ready(self.settings):
+            return
+        async with self.sessions() as s:
+            call = await s.get(ScreenCall, call_id)
+            cand = await s.get(Candidate, call.candidate_id) if call and call.candidate_id else None
+            number = cand.phone if cand else None
+        try:
+            vapi_id = await start_phone_call(
+                self.settings,
+                token=make_token(call_id, self.settings),
+                number=number,
+                now=datetime.now(UTC),
+                idempotency_key=f"{call_id}:phone",
+            )
+        except PhoneRefused as exc:
+            log.info("screen call %s: no phone call (%s)", call_id, exc)
+            return
+        async with self.sessions() as s, s.begin():
+            row = await s.get(ScreenCall, call_id)
+            if row is not None and row.vapi_call_id is None:
+                row.vapi_call_id = vapi_id[:100]
+                row.channel = "phone"
+
+    async def end_call(self, ending: object) -> Snapshot | None:
+        """Move the candidate for a call that ended (T10, T11 or T25), then schedule the
+        next step. Test calls (no candidate) move nothing."""
+        from app.calls.service import Ending, transition_for
+
+        assert isinstance(ending, Ending)
+        if ending.candidate_id is None:
+            return None
+        to = transition_for(ending.status)
+        try:
+            moved = await apply_transition(
+                self.sessions,
+                candidate_id=ending.candidate_id,
+                to_state=to,
+                actor_type=ActorType.SYSTEM,
+                actor_id="screen-call",
+                reason=ending.reason,
+                expected_state=S.SCREEN_CALL_QUEUED,
+                trace_id=self.tracer.current_trace_id(),
+            )
+        except (StaleTransition, CandidateNotFound):
+            return None
+        await self.schedule(moved)
+        return moved
+
+    async def screen_expiry(self, call_id: uuid.UUID, check: int = 0) -> str:
+        from app.calls.service import Ending, expire_if_due
+
+        r = await expire_if_due(self.sessions, call_id)
+        if r == "later":
+            await self.dispatcher.enqueue(
+                ScreenExpiryJob(call_id, check + 1, defer_seconds=30 * 60)
+            )
+            return "later"
+        if isinstance(r, Ending):
+            await self.end_call(r)
+            return r.status
+        return "no-op"
+
     async def queue_delivery(self, outbox_id: uuid.UUID, attempt: int = 0, defer: int = 0) -> None:
         await self.dispatcher.enqueue(DeliveryJob(outbox_id, attempt, defer_seconds=defer))
 
@@ -606,6 +711,11 @@ class Pipeline:
                 await self.poll_inbox(job.mailbox_id)
             elif isinstance(job, InboxMessageJob):
                 await self.process_inbox_message(job.message_id)
+            elif isinstance(job, ScreenExpiryJob):
+                if job.defer_seconds > 0:
+                    ran += 1
+                    continue  # a deferred check: tests call screen_expiry directly
+                await self.screen_expiry(job.call_id, job.check)
             else:
                 await self.advance(job.candidate_id, job.expected_state, job.expected_version)
             ran += 1

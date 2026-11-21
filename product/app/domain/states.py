@@ -76,6 +76,9 @@ _EXPLICIT: list[Transition] = [
     Transition("T21", S.NEEDS_REVIEW, S.REJECTED, REC, "resolve: reject"),
     Transition("T23", None, S.APPLIED, CAN, "apply via the apply page"),
     Transition("T24", None, S.APPLIED, SYS, "ingested from a connected inbox"),
+    # Phase 6: a call that ended without a screen (no consent, asked for a person, abuse)
+    # or a call step that failed goes to the recruiter.
+    Transition("T25", S.SCREEN_CALL_QUEUED, S.NEEDS_REVIEW, SYS, "call ended early or failed"),
 ]
 
 _HAS_EXPLICIT_REVIEW = {t.from_state for t in _EXPLICIT if t.to_state == S.NEEDS_REVIEW}

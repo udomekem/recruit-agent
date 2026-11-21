@@ -8,6 +8,7 @@ import {
   type ParseDetail,
   type Rejection,
   type ScoreDetail,
+  type ScreenCall,
 } from "@/lib/api";
 import { BAND_LABEL, FLAG_LABEL, rate, SERIOUS_FLAGS, stateLabel, when } from "@/lib/format";
 import {
@@ -312,11 +313,13 @@ async function CandidateReview({
   const shortlisted = !c.erased && AFTER_SHORTLIST.has(c.state);
   const contact = shortlisted && opened ? await maybe(api.get<Contact>(`/candidates/${id}/contact`)) : null;
   const emailTab = REJECTED.has(c.state);
-  const [score, parse, access, rejection] = await Promise.all([
+  const [score, parse, access, rejection, calls] = await Promise.all([
     maybe(api.get<ScoreDetail>(`/candidates/${id}/score`)),
     maybe(api.get<ParseDetail>(`/candidates/${id}/parse`)),
     api.get<{ events: { what: string; actor_id: string; at: string }[] }>(`/candidates/${id}/access`),
     emailTab ? maybe(api.get<Rejection>(`/candidates/${id}/rejection`)) : Promise.resolve(null),
+    // Phase 6: the call tab for any candidate with a job (a practice call needs only the job)
+    c.job_id ? maybe(api.get<{ calls: ScreenCall[] }>(`/candidates/${id}/screen-calls`)) : Promise.resolve(null),
   ]);
   const at = rows.findIndex((r) => r.id === id);
   const prevHref = at > 0 ? `/candidates/${rows[at - 1].id}${qsFor}` : null;
@@ -435,6 +438,8 @@ async function CandidateReview({
         access={access.events}
         rejection={rejection}
         emailTab={emailTab}
+        calls={calls?.calls ?? null}
+        jobId={c.job_id}
       />
 
       <ReviewPanel

@@ -108,6 +108,18 @@ class Settings(BaseSettings):
     vapi_phone_number_id: str = ""
     vapi_server_url: str = ""
 
+    # Hardening (phase 9). Rate limits on the public routes (fixed windows in Redis);
+    # 0 turns a limit off. Online evals spend money, so the weekly re-grade is off unless
+    # switched on. Retention: erase applications this many months after the job closed.
+    rate_limit_enabled: bool = True
+    rate_apply_per_hour: int = Field(default=10, ge=0)
+    rate_turns_per_hour: int = Field(default=120, ge=0)
+    rate_burst_per_second: int = Field(default=5, ge=0)
+    online_evals_enabled: bool = False
+    regrade_emails: int = Field(default=20, ge=0)
+    regrade_transcripts: int = Field(default=10, ge=0)
+    retention_months: int = Field(default=12, ge=1)
+
     # Intake (phase 1)
     company_name: str = "Northwind Talent (demo)"
     cv_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)

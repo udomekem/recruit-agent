@@ -745,6 +745,57 @@ class Pipeline:
             return r.status
         return "no-op"
 
+    # ---- operations (phase 9) ------------------------------------------------------------
+
+    async def sweep_calls(self) -> int:
+        """Finish calls that ended without moving their candidate (crash recovery)."""
+        from app.ops.ops import ended_calls_not_moved
+
+        moved = 0
+        for ending in await ended_calls_not_moved(self.sessions):
+            if await self.end_call(ending) is not None:
+                moved += 1
+        return moved
+
+    async def retention(self) -> int:
+        """Erase applications past the retention period (the collection notice promise)."""
+        from app.ops.ops import due_for_retention
+        from app.workflow.machine import ErasureIncomplete, erase_personal_data
+
+        if self.storage is None:
+            return 0
+        n = 0
+        for cid in await due_for_retention(self.sessions, months=self.settings.retention_months):
+            try:
+                await erase_personal_data(self.sessions, self.storage, cid, actor_id="retention")
+                n += 1
+            except ErasureIncomplete:
+                log.warning("retention: candidate %s not erased (storage)", cid)
+        return n
+
+    async def retry_failed(self, failure_id: uuid.UUID, *, actor_id: str) -> bool:
+        """Queue a dead letter job again (a fresh job id, so arq runs it)."""
+        from app.ops.ops import resolve_failure
+
+        row = await resolve_failure(self.sessions, failure_id, action="retry", actor_id=actor_id)
+        if row is None:
+            return False
+        a = [str(x) for x in row.args]
+        if row.kind == "advance":
+            cand = await get_candidate(self.sessions, uuid.UUID(a[0]))
+            await self.schedule(cand)
+        elif row.kind == "deliver_email":
+            await self.queue_delivery(uuid.UUID(a[0]), int(a[1]) + 100 if len(a) > 1 else 100)
+        elif row.kind == "screen_expiry":
+            await self.dispatcher.enqueue(ScreenExpiryJob(uuid.UUID(a[0]), 100))
+        elif row.kind == "process_inbox_message":
+            await self.dispatcher.enqueue(InboxMessageJob(uuid.UUID(a[0])))
+        elif row.kind == "rescore":
+            await self.rescore(uuid.UUID(a[0]))
+        else:
+            return False
+        return True
+
     async def queue_delivery(self, outbox_id: uuid.UUID, attempt: int = 0, defer: int = 0) -> None:
         await self.dispatcher.enqueue(DeliveryJob(outbox_id, attempt, defer_seconds=defer))
 

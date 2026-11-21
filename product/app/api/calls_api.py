@@ -31,6 +31,7 @@ from app.calls import service as C
 from app.config import Settings
 from app.domain.notice import notice_text
 from app.llm.client import LLMClient, LLMError
+from app.security.ratelimit import guard
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).resolve().parents[1] / "templates"))
 MODEL_NAME = "screen-caller-v1"
@@ -143,7 +144,8 @@ def register(app: FastAPI, cfg: Settings, Recruiter: Any, Pl: Any) -> None:  # n
         )
 
     @app.post("/call/{token}/start", response_model=None)
-    async def call_start(token: str, body: StartIn, p: Pl) -> Any:
+    async def call_start(token: str, body: StartIn, request: Request, p: Pl) -> Any:
+        await guard(request, cfg, scope="call", ident=token, per_hour=cfg.rate_turns_per_hour)
         try:
             v = await C.start(p.sessions, token, settings=cfg, channel=body.channel)
         except C.CallRefused as exc:
@@ -158,7 +160,9 @@ def register(app: FastAPI, cfg: Settings, Recruiter: Any, Pl: Any) -> None:  # n
             return refused(exc)
 
     @app.post("/call/{token}/turn", response_model=None)
-    async def call_turn(token: str, body: TurnIn, p: Pl) -> Any:
+    async def call_turn(token: str, body: TurnIn, request: Request, p: Pl) -> Any:
+        # Phase 9: the turn limit also caps model spend per call link
+        await guard(request, cfg, scope="call", ident=token, per_hour=cfg.rate_turns_per_hour)
         try:
             v, ending = await C.candidate_turn(
                 p.sessions,
@@ -207,6 +211,7 @@ def register(app: FastAPI, cfg: Settings, Recruiter: Any, Pl: Any) -> None:  # n
         token = vapi_token(body)
         if not token:
             raise HTTPException(status_code=404, detail="unknown call")
+        await guard(request, cfg, scope="call", ident=token, per_hour=cfg.rate_turns_per_hour)
         channel = "phone" if (body.get("call") or {}).get("type") == "outboundPhoneCall" else "web"
         vapi_id = str((body.get("call") or {}).get("id") or "")
         try:

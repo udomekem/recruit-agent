@@ -8,6 +8,7 @@ state and version it was queued for, a re-run after the move happened is a no-op
 
 from __future__ import annotations
 
+import functools
 import time
 import uuid
 from typing import Any, ClassVar
@@ -116,22 +117,75 @@ async def poll_inboxes(ctx: dict[str, Any]) -> int:
 
 
 _POLL_MINUTES = set(range(0, 60, max(1, _settings.inbox_poll_seconds // 60)))
+MAX_TRIES = 3
+
+
+def dead_letter(fn: Any, name: str | None = None) -> Any:
+    """Phase 9: a job that fails its last try is recorded in `failed_jobs` (ids only)."""
+    kind = name or fn.__name__
+
+    @functools.wraps(fn)
+    async def wrapped(ctx: dict[str, Any], *args: Any) -> Any:
+        try:
+            return await fn(ctx, *args)
+        except Exception as exc:
+            tries = int(ctx.get("job_try", 1))
+            if tries >= MAX_TRIES:
+                from app.ops.ops import record_failure
+
+                await record_failure(
+                    ctx["pipeline"].sessions,
+                    kind=kind,
+                    args=list(args),
+                    error=f"{type(exc).__name__}: {exc}",
+                    tries=tries,
+                )
+            raise
+
+    return func(wrapped, name=kind)
+
+
+async def sweep_calls(ctx: dict[str, Any]) -> int:
+    """Cron (phase 9): finish calls whose ending did not move the candidate."""
+    pipeline: Pipeline = ctx["pipeline"]
+    return await pipeline.sweep_calls()
+
+
+async def retention(ctx: dict[str, Any]) -> int:
+    """Cron (phase 9): erase applications past the retention period."""
+    pipeline: Pipeline = ctx["pipeline"]
+    return await pipeline.retention()
+
+
+async def regrade(ctx: dict[str, Any]) -> str:
+    """Cron (phase 9): the weekly re-grade of live outputs; off unless switched on."""
+    if not _settings.online_evals_enabled:
+        return "off"
+    from app.ops.regrade import run_regrade
+
+    pipeline: Pipeline = ctx["pipeline"]
+    return await run_regrade(pipeline.sessions, _settings)
 
 
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
-        advance,
-        func(build_rubric_job, name="build_rubric"),
-        rescore,
-        deliver_email,
-        poll_inbox,
-        process_inbox_message,
-        screen_expiry,
+        dead_letter(advance),
+        dead_letter(build_rubric_job, "build_rubric"),
+        dead_letter(rescore),
+        dead_letter(deliver_email),
+        dead_letter(poll_inbox),
+        dead_letter(process_inbox_message),
+        dead_letter(screen_expiry),
     ]
-    cron_jobs: ClassVar[list[Any]] = [cron(poll_inboxes, minute=_POLL_MINUTES, run_at_startup=True)]
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(poll_inboxes, minute=_POLL_MINUTES, run_at_startup=True),
+        cron(sweep_calls, minute=set(range(0, 60, 10))),
+        cron(retention, hour={17}, minute={0}),  # about 3 to 4 am Sydney
+        cron(regrade, weekday={6}, hour={20}, minute={0}),  # Monday about 6 to 7 am Sydney
+    ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(_settings.redis_url)
-    max_tries = 3
+    max_tries = MAX_TRIES
     job_timeout = int(_settings.step_timeout_seconds * _settings.step_max_attempts + 30)
     keep_result = 3600

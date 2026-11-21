@@ -673,3 +673,42 @@ class Booking(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+
+
+# ---- Phase 9: hardening -----------------------------------------------------------------
+
+
+class FailedJob(Base):
+    """Dead letter: a queued job that failed every try. Holds ids only (no personal data);
+    the recruiter retries or dismisses it from the To do page."""
+
+    __tablename__ = "failed_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)  # the arq function name
+    args: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    error: Mapped[str] = mapped_column(Text, nullable=False)
+    tries: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="open")
+    first_seen: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    resolved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OnlineEval(Base):
+    """A weekly re-grade of live outputs (master plan 7.2). Scores only, no text."""
+
+    __tablename__ = "online_evals"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # rejection|screen_call
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    scores: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)  # dimension: mean
+    lowest: Mapped[float | None] = mapped_column(nullable=True)
+    cost_usd: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    model: Mapped[str] = mapped_column(String(60), nullable=False)
+    ran_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )

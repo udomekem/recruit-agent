@@ -62,6 +62,8 @@ def settings(migrated_db: str) -> Settings:
         step_retry_backoff_seconds=0.0,
         step_timeout_seconds=2.0,
         storage_backend="memory",
+        # Phase 9: tests send turns faster than a person; the limit tests set their own
+        rate_burst_per_second=0,
     )
 
 
@@ -72,7 +74,8 @@ async def sessions(settings: Settings) -> AsyncIterator[SessionMaker]:
         await conn.execute(
             text(
                 "TRUNCATE answers, audit_events, candidates, rubrics, screening_questions, "
-                "job_audit_events, jobs, mailboxes, oauth_states CASCADE"
+                "job_audit_events, jobs, mailboxes, oauth_states, failed_jobs, online_evals "
+                "CASCADE"
             )
         )
     yield make_sessionmaker(engine)

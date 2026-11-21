@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/jobs", label: "Jobs", match: (p: string) => p.startsWith("/jobs") },
   { href: "/inbox", label: "Inbox", match: (p: string) => p.startsWith("/inbox") },
   { href: "/review", label: "To do", match: (p: string) => p.startsWith("/review") },
+  { href: "/insights", label: "Insights", match: (p: string) => p.startsWith("/insights") },
 ];
 
 export function Nav() {

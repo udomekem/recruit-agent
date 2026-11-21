@@ -223,3 +223,17 @@ export async function practiceCall(jobId: string): Promise<{ url?: string; error
     throw e;
   }
 }
+
+/** Phase 9: retry or dismiss a job that failed every try. */
+export async function resolveFailed(form: FormData): Promise<void> {
+  await requireSession();
+  const id = String(form.get("failure_id") ?? "");
+  const action = String(form.get("action")) === "retry" ? "retry" : "dismiss";
+  if (!/^[0-9a-f-]{36}$/.test(id)) return;
+  try {
+    await api.post(`/failed-jobs/${id}/${action}`);
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+  }
+  revalidatePath("/insights");
+}

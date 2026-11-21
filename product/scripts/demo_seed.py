@@ -385,6 +385,7 @@ def seed_real(base_url: str) -> None:
             }
             r = c.post(
                 f"/apply/{jid}",
+                headers=h,  # phase 9: the recruiter's own tooling is not rate limited
                 data=data,
                 files={"cv": (path.name, path.read_bytes(), "application/octet-stream")},
             )

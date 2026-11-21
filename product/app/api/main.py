@@ -24,6 +24,7 @@ from app.api import (
     inbox_api,
     intake_api,
     jobs_api,
+    ops_api,
     rejection_api,
     scores_api,
 )
@@ -142,6 +143,21 @@ def create_app(
         app.state.pipeline = pipeline
     if storage is not None:
         app.state.storage = storage
+    # Phase 9: rate limits on the public routes (memory in tests, Redis otherwise)
+    from app.security.ratelimit import MemoryLimiter, RateLimited, RedisLimiter
+
+    app.state.limiter = (
+        MemoryLimiter() if cfg.environment == "test" else RedisLimiter(cfg.redis_url)
+    )
+
+    @app.exception_handler(RateLimited)
+    async def _limited(_: Request, exc: RateLimited) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"error": "rate_limited", "detail": str(exc)},
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+
     bearer = HTTPBearer(auto_error=False)
 
     def recruiter(
@@ -326,6 +342,7 @@ def create_app(
     rejection_api.register(app, cfg, Recruiter, Pl)
     inbox_api.register(app, cfg, Recruiter, Pl)
     calls_api.register(app, cfg, Recruiter, Pl)
+    ops_api.register(app, Recruiter, Pl)
 
     _ = (
         shortlist,

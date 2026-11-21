@@ -85,6 +85,11 @@ def register(app: FastAPI, cfg: Settings, Recruiter: Any, Pl: Any, Store: Any) -
     async def apply_submit(
         request: Request, job_id: uuid.UUID, p: Pl, store: Store
     ) -> HTMLResponse:
+        # Phase 9: at most RATE_APPLY_PER_HOUR applications an hour from one address
+        from app.security.ratelimit import guard
+
+        ip = request.client.host if request.client else "unknown"
+        await guard(request, cfg, scope="apply", ident=ip, per_hour=cfg.rate_apply_per_hour)
         job, qs = await _open_job(p, job_id)
         if job is None:
             return TEMPLATES.TemplateResponse(

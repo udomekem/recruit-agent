@@ -1,7 +1,7 @@
 # Thin wrappers over Python entry points. Run from product/ inside Ubuntu (WSL2).
 UV ?= uv
 
-.PHONY: help local-env up down services logs migrate test lint typecheck eval eval-full eval-rubric eval-cv eval-score eval-reject eval-selftest smoke ci demo-seed demo-seed-offline demo-inbox dashboard-check e2e eval-match eval-screen eval-transcript vapi-setup tunnel demo-call
+.PHONY: help local-env up down services logs migrate test lint typecheck eval eval-full eval-rubric eval-cv eval-score eval-reject eval-selftest smoke ci demo-seed demo-seed-offline demo-inbox dashboard-check e2e eval-match eval-screen eval-transcript eval-booking regrade vapi-setup tunnel demo-call
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -94,3 +94,9 @@ tunnel:        ## public URL for Vapi to reach the local API (Cloudflare quick t
 
 demo-call:     ## shortlist one demo candidate and print their call link (needs make up)
 	$(UV) run python -m scripts.demo_call
+
+regrade:       ## re-grade a sample of live rejection emails and call transcripts once (real models)
+	$(UV) run python -c "import asyncio; from app.config import get_settings; from app.db.session import make_engine, make_sessionmaker; from app.ops.regrade import run_regrade; s = get_settings(); print(asyncio.run(run_regrade(make_sessionmaker(make_engine(s.database_url)), s)))"
+
+eval-booking:  ## booking call simulator: 7 personas x 3 (real models, about $$0.05, ~10 min)
+	$(UV) run python -m evals run --suite booking

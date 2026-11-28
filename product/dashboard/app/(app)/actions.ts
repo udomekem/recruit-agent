@@ -237,3 +237,112 @@ export async function resolveFailed(form: FormData): Promise<void> {
   }
   revalidatePath("/insights");
 }
+
+// ---- Jobs: create, rubric review and approval ---------------------------------------------
+
+export type FormState = { error?: string };
+/** The New job form keeps what was typed when the job is refused (React resets a form after its action). */
+export type JobFormState = FormState & { values?: Record<string, string> };
+
+/** Create a job from the New job form; the AI drafts its rubric next. */
+export async function createJob(_prev: JobFormState, form: FormData): Promise<JobFormState> {
+  await requireSession();
+  const num = (k: string) => Number(String(form.get(k) ?? "").replace(/[^\d]/g, ""));
+  const body = {
+    title: String(form.get("title") ?? "").trim(),
+    description: String(form.get("description") ?? "").trim(),
+    location: String(form.get("location") ?? "").trim(),
+    work_arrangement: String(form.get("work_arrangement") ?? "onsite"),
+    salary_min: num("salary_min"),
+    salary_max: num("salary_max"),
+  };
+  const values = Object.fromEntries(
+    ["title", "description", "location", "work_arrangement", "salary_min", "salary_max"].map((k) => [k, String(form.get(k) ?? "")]),
+  );
+  if (body.description.length < 200) {
+    return { error: "Paste the full job ad: at least 200 characters, so the AI can find the requirements.", values };
+  }
+  if (body.salary_max < body.salary_min) return { error: "The top of the salary range is below the bottom.", values };
+  let id: string;
+  try {
+    id = (await api.post<{ id: string }>("/jobs", body)).id;
+  } catch (e) {
+    if (e instanceof ApiError) return { error: e.detail, values };
+    throw e;
+  }
+  revalidatePath("/jobs");
+  redirect(`/jobs/${id}/setup`);
+}
+
+export type CriterionIn = {
+  id: string;
+  kind: "must_have" | "nice_to_have";
+  category: string;
+  text: string;
+  weight: number;
+  years: number | null;
+  evidence: string;
+};
+
+/** Save the recruiter's edited rubric (a new version), then optionally approve and open. */
+export async function saveRubric(input: {
+  jobId: string;
+  criteria: CriterionIn[];
+  flags: unknown[];
+  stateVersion: number;
+  approve: boolean;
+}): Promise<FormState> {
+  await requireSession();
+  try {
+    await api.post(`/jobs/${input.jobId}/rubric`, {
+      criteria: input.criteria,
+      flags: input.flags,
+      reason: "Rubric edited in the dashboard",
+      expected_version: input.stateVersion,
+    });
+    if (input.approve) {
+      const job = await api.get<{ rubrics: { version: number }[] }>(`/jobs/${input.jobId}`);
+      const latest = Math.max(...job.rubrics.map((r) => r.version));
+      await api.post(`/jobs/${input.jobId}/approve`, { version: latest, reason: "Approved in the dashboard" });
+    }
+  } catch (e) {
+    if (e instanceof ApiError) return { error: e.detail };
+    throw e;
+  }
+  revalidatePath(`/jobs/${input.jobId}/setup`);
+  revalidatePath("/jobs");
+  return {};
+}
+
+/** Approve the AI's draft as it is, and open the job. */
+export async function approveRubric(input: { jobId: string; version: number }): Promise<FormState> {
+  await requireSession();
+  try {
+    await api.post(`/jobs/${input.jobId}/approve`, { version: input.version, reason: "Approved in the dashboard" });
+  } catch (e) {
+    if (e instanceof ApiError) return { error: e.detail };
+    throw e;
+  }
+  revalidatePath(`/jobs/${input.jobId}/setup`);
+  revalidatePath("/jobs");
+  return {};
+}
+
+/** Close, reopen, or ask the AI to draft the rubric again. */
+export async function jobAction(form: FormData): Promise<void> {
+  await requireSession();
+  const id = String(form.get("job_id") ?? "");
+  const action = String(form.get("action") ?? "");
+  const path = { close: "close", reopen: "reopen", retry: "retry-build" }[action];
+  if (!/^[0-9a-f-]{36}$/.test(id) || !path) return;
+  try {
+    await api.post(`/jobs/${id}/${path}`, {
+      reason: { close: "Closed in the dashboard", reopen: "Reopened in the dashboard", retry: "Draft the rubric again" }[action],
+      expected_version: Number(form.get("state_version")),
+    });
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+  }
+  revalidatePath(`/jobs/${id}/setup`);
+  revalidatePath("/jobs");
+}

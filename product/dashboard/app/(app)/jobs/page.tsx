@@ -41,9 +41,12 @@ export default async function JobsPage() {
             <h2>Jobs</h2>
             <small>Select a job to review its ranked candidates</small>
           </div>
+          <Link href="/jobs/new" className="h-btn primary">
+            + New job
+          </Link>
         </div>
         {jobs.length === 0 ? (
-          <p className="h-empty">No jobs yet. Create one through the API, or run the demo seed.</p>
+          <p className="h-empty">No jobs yet. Create one with New job.</p>
         ) : (
           <table className="h-table">
             <caption className="sr-only">Jobs with candidate counts and agreement rate</caption>
@@ -69,7 +72,10 @@ export default async function JobsPage() {
               {jobs.map((j) => (
                 <tr key={j.id}>
                   <td>
-                    <Link href={`/jobs/${j.id}`} className="h-t1">
+                    <Link
+                      href={j.state === "OPEN" || j.candidates ? `/jobs/${j.id}` : `/jobs/${j.id}/setup`}
+                      className="h-t1"
+                    >
                       {j.title}
                     </Link>
                     <div className="h-t2">
@@ -87,9 +93,12 @@ export default async function JobsPage() {
                     {j.agreement.overrides ? ` (${j.agreement.overrides} overrides)` : ""}
                   </td>
                   <td className="hide-sm">
-                    <span className={`h-pill${j.approved_rubric_version ? " ok" : " warn"}`}>
-                      {j.approved_rubric_version ? `v${j.approved_rubric_version} approved` : "not approved"}
-                    </span>
+                    <Link href={`/jobs/${j.id}/setup`}>
+                      <span className={`h-pill${j.approved_rubric_version ? " ok" : " warn"}`}>
+                        {j.approved_rubric_version ? `v${j.approved_rubric_version} approved` : "review rubric"}
+                      </span>
+                      <span className="sr-only"> rubric for {j.title}</span>
+                    </Link>
                   </td>
                 </tr>
               ))}

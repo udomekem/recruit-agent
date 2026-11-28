@@ -22,8 +22,9 @@ def upgrade() -> None:
         "screen_reports",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("candidate_id", sa.Uuid(), sa.ForeignKey("candidates.id"), nullable=False),
-        sa.Column("call_id", sa.Uuid(), sa.ForeignKey("screen_calls.id"), nullable=False,
-                  unique=True),
+        sa.Column(
+            "call_id", sa.Uuid(), sa.ForeignKey("screen_calls.id"), nullable=False, unique=True
+        ),
         sa.Column("score_id", sa.Uuid(), sa.ForeignKey("scores.id"), nullable=True),
         sa.Column("questions", JSONB, nullable=False),
         sa.Column("confirms", JSONB, nullable=False),

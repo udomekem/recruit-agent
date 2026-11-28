@@ -15,7 +15,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("jobs", sa.Column("demo", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column(
+        "jobs", sa.Column("demo", sa.Boolean(), nullable=False, server_default=sa.false())
+    )
     op.add_column(
         "candidates", sa.Column("demo", sa.Boolean(), nullable=False, server_default=sa.false())
     )

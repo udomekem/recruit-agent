@@ -32,8 +32,9 @@ def upgrade() -> None:
         sa.Column("timezone", sa.String(length=60), nullable=False),
         sa.Column("length_minutes", sa.Integer(), nullable=False, server_default="45"),
         sa.Column("interviewer_email", sa.String(length=320), nullable=False),
-        sa.Column("calendar_provider", sa.String(length=10), nullable=False,
-                  server_default="local"),
+        sa.Column(
+            "calendar_provider", sa.String(length=10), nullable=False, server_default="local"
+        ),
         sa.Column("updated_by", sa.String(length=120), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
